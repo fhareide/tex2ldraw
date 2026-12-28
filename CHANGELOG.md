@@ -4,7 +4,9 @@ Each release's section is its release note: the release workflow puts the sectio
 for the version in `pyproject.toml` on the Releases page, and stops when there is none. Write it for the people
 downloading the app.
 
-## Unreleased
+## 0.38.0
+
+Put a picture on any LDraw part with a flat face, without a mesh, and search in the Part list.
 
 - The **Part** list has a search field: type a number or a name, such as *3010* or *brick 1 x 4*.
 - New in the **Part** list: 585 LDraw parts with a flat face, such as 3010 Brick 1 x 4, for a picture of your own. They were only under **Photo of a part** before. The face is cut from the part in your LDraw library, so no mesh is needed. The picture fills the face, or keeps its proportions where they differ.
