@@ -240,7 +240,7 @@ def test_a_photo_part_leaves_legos_own_mapping_alone_and_is_there_next_time(phot
     before = lego_parts.BY_PART["3004"], surfaces.CURVED_PARTS["11003004"]
     photo_part("3004")
     assert (lego_parts.BY_PART["3004"], surfaces.CURVED_PARTS["11003004"]) == before
-    assert flatparts._used() == ["3004"]
+    assert [p["part"] for p in flatparts._used()] == ["3004"]
     # the list is kept apart from the fits, and a file there that is no fit doesn't stop the rest
     fits = autoparts.cache_dir()
     assert not [n for n in os.listdir(fits) if n.endswith(".json")] and plain_part.parts() == []
@@ -250,6 +250,55 @@ def test_a_photo_part_leaves_legos_own_mapping_alone_and_is_there_next_time(phot
     assert flatparts.real("photo-3004") == "3004" and flatparts.real("3004") == "3004"
     with pytest.raises(ValueError, match="not in the list"):
         flatparts.ensure("../3004")
+
+
+# --- a flat face of any part, picked by the user -----------------------------------------
+def test_flat_pieces_that_lie_apart_are_faces_of_their_own():
+    from tex2ldraw.flatparts import pieces
+    sq = lambda x, y, s=4: [[[x, y], [x + s, y], [x + s, y + s]], [[x, y], [x + s, y + s], [x, y + s]]]  # noqa: E731
+    got = pieces(np.array(sq(0, 0) + sq(10, 0) + sq(4, 1), float))   # the third meets the first without sharing a corner
+    assert sorted(sorted(g.tolist()) for g in got) == [[0, 1, 4, 5], [2, 3]]
+
+
+def test_a_face_turns_its_picture_and_keeps_its_place():
+    from tex2ldraw.flatparts import turned
+    p = {"origin": [0, 0, 0], "u": [40, 0, 0], "v": [0, 20, 0], "x": 2, "z": 1}
+    one = turned(p, 1)   # the picture's top is on the right side now, its left side on top
+    assert (one["origin"], one["u"], one["v"], one["x"], one["z"]) == ([40, 0, 0], [0, 20, 0], [-40, 0, 0], 1, 2)
+    four = turned(one, 3)
+    assert np.allclose(four["origin"], 0) and np.allclose(four["u"], p["u"]) and np.allclose(four["v"], p["v"])
+
+
+def test_any_part_takes_a_print_on_a_face_picked_in_it(photo_part):
+    import json
+
+    from tex2ldraw import flatparts, lego_parts, surfaces
+    tris, found = flatparts.faces("3003")
+    sides = [f for f in found if f["face"] == "Left"]
+    left = sides[0]
+    assert (left["x"], left["z"]) == pytest.approx((2, 1.2)) and len({f["id"] for f in found}) == len(found)
+    studs = [f for f in found if f["face"] == "Top" and f["x"] < 1]
+    assert len(studs) == 4   # one face each
+    name = f"3003~{left['id']}r1"
+    spec = photo_part(name)
+    assert flatparts.real(spec.part) == "3003" and lego_parts.AUTO[spec.part]["size"] == pytest.approx([1.2, 2])
+    s = surfaces.SURFACES[f"{spec.kind}-left"]()
+    pts = np.concatenate([c.points(c.poly) for c in s.cells])
+    assert np.allclose(pts[:, 0], -20) and np.allclose([pts.min(0)[1:], pts.max(0)[1:]], [[0, -20], [24, 20]], atol=.01)
+    kept = flatparts._used()   # found again without reading the part's faces
+    assert kept[-1]["part"] == name and kept[-1]["turn"] == 1
+    with open(flatparts._used_path(), encoding="utf-8") as f:
+        assert json.load(f)[-1]["origin"] == kept[-1]["origin"]
+    # one stud's top, not the other three
+    top = photo_part(f"3003~{studs[0]['id']}")
+    assert lego_parts.AUTO[top.part]["faces"]["Top"]["triangles"] == len(studs[0]["tris"])
+
+
+@pytest.mark.parametrize("name", ["3003~00000000", "../3003~1f2e3d4c", "3003~x", "nopart~1f2e3d4c"])
+def test_a_face_that_is_not_there_is_refused(name):
+    from tex2ldraw import flatparts
+    with pytest.raises(ValueError):
+        flatparts.ensure(name)
 
 
 # --- a part by its Rebrickable link ------------------------------------------------------

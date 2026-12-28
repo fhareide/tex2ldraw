@@ -19,8 +19,8 @@ import numpy as np
 
 from tex2ldraw import config, flatparts
 from tex2ldraw.batch import TILES
+from tex2ldraw.flatparts import planes, triangles
 from tex2ldraw.ldraw_lib import find_file, read_text
-from tex2ldraw.partcut import _read
 
 PRINTED = re.compile(r"^(\w+?)([pd])[0-9a-z]{2,4}\.dat$")   # p: printed, d: with a sticker
 DECORATED = re.compile(r"\b(Pattern|Stickers?)\b")
@@ -30,7 +30,6 @@ FILLED = 0.3   # of the face's rectangle the part must fill
 WHOLE = 0.9    # of the part's width and of its rectangle, for a part no printed version vouches for
 SMALLEST = 8   # LDU, the rectangle's shorter side
 SAMPLE = 4     # printed versions read per part
-PLANES = 150   # looked at per part: a curved one has thousands, and none of them is its print face
 
 
 def names() -> list[str]:
@@ -39,46 +38,6 @@ def names() -> list[str]:
         with zipfile.ZipFile(d) as z:
             return [n.split("/")[-1] for n in z.namelist() if re.search(r"(^|/)parts/[^/]+\.dat$", n)]
     return [n for n in os.listdir(os.path.join(d, "parts")) if n.endswith(".dat")]
-
-
-def triangles(name: str) -> tuple[np.ndarray, np.ndarray]:
-    """(colours, triangles) of a part, each triangle counter-clockwise from outside."""
-    cols, out = [], []
-
-    def walk(path, M, inv, col, depth):
-        winding, items = _read(path)
-        R, t = M[:3, :3], M[:3, 3]
-        ccw = (winding == "CCW") ^ inv ^ (np.linalg.det(R) < 0)
-        for kind, c, data, sub, invnext in items:
-            c = col if c == 16 else c
-            if kind == 1:
-                p = find_file(sub)
-                if p and depth < 32:
-                    x, y, z, *r = data
-                    walk(p, M @ np.array([[*r[:3], x], [*r[3:6], y], [*r[6:], z], [0, 0, 0, 1.0]]), inv ^ invnext, c, depth + 1)
-            elif kind in (3, 4):
-                q = data @ R.T + t
-                q = q if ccw else q[::-1]
-                for tri in ([q] if kind == 3 else [q[:3], q[[0, 2, 3]]]):
-                    cols.append(c)
-                    out.append(tri)
-    walk(find_file(name), np.eye(4), False, 16, 0)
-    return np.array(cols), np.array(out, float).reshape(-1, 3, 3)
-
-
-def planes(tris: np.ndarray) -> list[tuple[float, np.ndarray, float]]:
-    """[(area, normal, offset)] of the planes the triangles lie on, the largest first."""
-    m = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
-    size = np.linalg.norm(m, axis=1)
-    ok = size > 1e-6
-    tris, m, size = tris[ok], m[ok] / size[ok][:, None], size[ok]
-    off, out, left = (m * tris[:, 0]).sum(1), [], np.ones(len(tris), bool)
-    while left.any() and len(out) < PLANES:
-        i = int(np.argmax(np.where(left, size, 0)))
-        on = left & (m @ m[i] > flatparts.AGREE) & (np.abs(off - off[i]) < flatparts.NEAR)
-        out.append((float(size[on].sum() / 2), m[i], float(off[i])))
-        left &= ~on
-    return sorted(out, key=lambda x: -x[0])
 
 
 def printed_face(versions: list[str]):

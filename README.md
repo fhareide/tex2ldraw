@@ -56,6 +56,12 @@ LDraw part to fit it to; it then appears in the part list, and with an image
 too that image opens on it. Custom parts are kept in the settings folder
 (`custom/`).
 
+**Your own picture on an LDraw part**: open the picture and find the part with the search above the **Part**
+list. No mesh is needed for the parts marked *whole face*: their one flat print face is cut from the part in your
+LDraw library (`flatparts.py`), and the picture fills it or keeps its proportions where they differ. Below them the search
+lists every part in the library: pick one, then click the flat face the picture goes on. A curved surface still needs
+a mesh with UVs (**Custom parts**, above).
+
 **From a photo**: **+ Add part → Photo of a part** straightens a photo of a printed flat face by its
 four corners (`photo.py`). The part is picked from a list of tiles, bricks, panels, slopes, signs and others with
 one flat print face, and the print goes on that face of the real part (`flatparts.py`; the list is made from the

@@ -310,10 +310,12 @@ class App:
         p, faces = CURVED_PARTS[d]
         custom = d.startswith("custom-")
         if d.startswith(flatparts.PREFIX):  # its texture is the whole face: no margin
-            name = flatparts.real(p)
+            name, own = flatparts.real(p), lego_parts.AUTO[p]
+            turn = f", turned {90 * own['turn']}°" if own.get("turn") else ""
             return {"design": d, "part": name, "kind": next(iter(faces.values())).split("-")[0], "faces": list(faces),
                     "atlas": list(faces), "title": PART_TITLES[p], "custom": False, "slot": None, "fit": None, "mirror": False,
-                    "label": f"Photo: {name} {PART_TITLES[p]}"}
+                    "size": own.get("size"),
+                    "label": f"{name} {PART_TITLES[p]} ({' + '.join(f.lower() for f in faces)}, whole face{turn})"}
         fit = autoparts.fit_report(d)
         # built from the original geometry: the LDraw library has no plain part to put the print on
         auto = " · autoconverted" if fit and fit["original"] and not custom else ""
@@ -2000,6 +2002,28 @@ class App:
             return {"image": url, "unseen": unseen}
         return {"image": url, "send": url, "prompt": photo.HEAD_PROMPT, "key": nanobanana.status(), "unseen": unseen}
 
+    def api_flat_search(self, q):
+        """Parts of the LDraw library to pick a flat face of ({q}): those without a print, and no stubs."""
+        from ..ldraw_lib import search_parts
+        text = re.sub(r"(\d)\s*x\s*(?=\d)", r"\1 x ", q.get("q", [""])[0].lower())
+        plain = [(n, " ".join(t.split())) for n, t in search_parts(text, 400)
+                 if t[:1] not in "~=_" and not re.search(r"\b(Pattern|Stickers?)\b", t)]
+        return [{"part": n, "title": t} for n, t in plain[:60]]
+
+    def api_flat_faces(self, q):
+        """A part of the LDraw library with its flat faces, to pick one of (flatparts.faces): {part, title,
+        tris: 9 numbers a triangle, counter-clockwise from outside, on: the face each is on (-1: none), edges, faces}."""
+        from ..autoparts import ldraw_title
+        from ..ldraw_lib import flatten_part
+        part = q.get("part", [""])[0]
+        tris, found = flatparts.faces(part)
+        on = np.full(len(tris), -1)
+        for k, f in enumerate(found):
+            on[f["tris"]] = k
+        return {"part": part, "title": " ".join(ldraw_title(part).split()) or part, "tris": np.round(tris, 2).ravel().tolist(), "on": on.tolist(),
+                "edges": np.round(flatten_part(part + ".dat").lines, 2).ravel().tolist(),
+                "faces": [{k: v for k, v in f.items() if k != "tris"} for f in found]}
+
     def api_photo_part(self, body):
         """The part ready to print on: its flat face cut out of the LDraw library's file."""
         return {"part": self._part_entry(flatparts.ensure(str(body["part"])).design)}
@@ -2223,6 +2247,8 @@ class App:
     def _unroll_hint(self, body) -> dict | None:
         """{islands, areas} when the print would be better unrolled (unroll.suggest) and its unrolled
         layout is sound (Layout.sound), cached per print and surface."""
+        if str(body.get("surface") or "").startswith("photo"):
+            return None  # one flat face, laid out in one piece already, whatever holes it has
         from .. import unroll
         surf = body.get("surface") or ""
         if body.get("unroll") or not surf or surf in ("sticker", "own-sticker"):
@@ -3833,7 +3859,7 @@ def make_handler(app: App):
                          "/api/builder/job": app.api_builder_job, "/api/builder/partsearch": app.api_builder_partsearch,
                          "/api/builder/part": app.api_builder_part, "/api/ldraw/search": app.api_ldraw_search,
                          "/api/ldd/designs": app.api_ldd_designs, "/api/ldd/decos": app.api_ldd_decos,
-                         "/api/original/search": app.api_original_search, "/api/original/revisions": app.api_revisions, "/api/photo/parts": app.api_photo_parts, "/api/rebrickable": app.api_rebrickable,
+                         "/api/original/search": app.api_original_search, "/api/original/revisions": app.api_revisions, "/api/photo/parts": app.api_photo_parts, "/api/flat/search": app.api_flat_search, "/api/flat/faces": app.api_flat_faces, "/api/rebrickable": app.api_rebrickable,
                          "/api/families": app.api_families, "/api/plain/parts": app.api_plain_parts,
                          "/api/review/parts": app.api_review_parts, "/api/review/facts": app.api_review_facts}.get(u.path)
                 if route:

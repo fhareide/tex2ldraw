@@ -195,6 +195,10 @@ label.row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
 #phInks button { width: 24px; height: 24px; border-radius: 5px; border: 1px solid var(--line); padding: 0; }
 #phLens { position: absolute; width: 130px; height: 130px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 2px 10px rgba(0,0,0,.5); pointer-events: none; display: none; }
 @media (max-width: 760px) { #photoDlg .cols { grid-template-columns: 1fr; } }
+#faceDlg { width: min(760px, 96vw); max-width: none; }
+#faceStage { position: relative; height: min(440px, 56vh); margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); }
+#faceGl { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; } #faceWait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; text-align: center; pointer-events: none; }
+#faceRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; min-height: 26px; }
 #customDlg.over form { outline: 2px dashed var(--accent); outline-offset: -6px; }
 
 /* viewer */
@@ -790,6 +794,10 @@ body.nl #nlGroups.off { display: none; } body.nl #nlFix:has(.ls) { flex: 1 0 aut
 #nlHelpBox div { display: flex; gap: 8px; margin: 6px 0; } #nlHelpBox figure { flex: 1; margin: 0; text-align: center; color: var(--muted); font-size: 11px; } #nlHelpBox svg { display: block; width: 100%; height: 58px; margin-bottom: 2px; border-radius: 4px; background: var(--bg); } #nlHelpBox path { fill: var(--accent); fill-opacity: .3; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; }
 #nlGroups :is(.sl .hint, #scaleHint, #colHint) { display: none; } body:not(.nl) #nlColRow { display: none; } #nlColRow { display: flex; align-items: center; margin: 10px 0 4px; }
 #nlToolHelp b { display: block; margin: 8px 0 4px; } #nlToolHelp p { margin: 0 0 8px; font-size: 12px; line-height: 1.45; color: var(--muted); } #nlToolHelp strong { color: var(--text); font-weight: 600; } #nlToolHelp kbd { font-size: 11px; }
+#partFindRow { margin-bottom: 6px; } #partFind { width: 100%; box-sizing: border-box; }
+#partHits { max-height: 220px; overflow-y: auto; margin-top: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+#partHits > div { padding: 5px 8px; font-size: 12px; line-height: 1.35; cursor: pointer; } #partHits > .at { background: var(--accent); color: #fff; } #partHits > .sep { padding: 6px 8px 3px; font-size: 11px; color: var(--muted); cursor: default; border-top: 1px solid var(--line); } #partHits > .sep:first-child { border-top: 0; }
+#partHits > .none { color: var(--muted); cursor: default; }
 #nlGroups #part { width: 100%; } #nlGroups #rbPartBtn { margin-top: 6px; } #nlGroups #placeRow .num input { width: 52px; }
 body.noparts #modeSeg [data-mode=parts] { display: none; }
 /* its tools: a strip beside the picture, a group's tools opening from it; how the view is drawn in the Shading and Overlays menus */
@@ -1016,7 +1024,9 @@ body.nl #vecBar.pick { max-height: 32px; overflow: hidden; align-content: flex-s
   <section>
     <div class="headrow"><h2>Part</h2><span class="btns">
       <button class="small" id="rbPartBtn" style="display:none">Rebrickable ↗</button></span></div>
-    <select id="part"></select>
+    <div id="partFindRow"><input type="search" id="partFind" placeholder="Find a part, e.g. 3010 or brick 1 x 4" autocomplete="off" spellcheck="false" aria-label="Find a part" role="combobox" aria-expanded="false" aria-controls="partHits">
+      <div id="partHits" role="listbox" aria-label="Parts found" hidden></div></div>
+    <select id="part" aria-label="Part"></select>
     <label class="row" id="headTypeRow" style="display:none;margin-top:6px" title="Minifig heads differ only in their stud, and LDraw has a part for each: the print goes on that type's subpart. LEGO and BrickLink don't tell them apart; Rebrickable does, and its number picks the type when the app knows it">Head type
       <select id="headType" style="width:auto">
         <option value="3626a">3626a (solid stud)</option><option value="3626b">3626b (blocked hollow stud)</option>
@@ -1513,6 +1523,20 @@ body.nl #vecBar.pick { max-height: 32px; overflow: hidden; align-content: flex-s
   </form>
 </dialog>
 
+<dialog id="faceDlg">
+  <form method="dialog">
+    <div class="hd" id="faceTitle">Pick the face for the picture</div>
+    <div class="bd">
+      <div class="hint">Click the flat face the picture goes on. Drag to turn the part, scroll to zoom. Dark areas are curved, too small or can't take a print.</div>
+      <div id="faceStage"><canvas id="faceGl"></canvas><span class="muted" id="faceWait">Reading the part…</span></div>
+      <div class="hrow" id="faceRow"><span id="faceSays" aria-live="polite"></span>
+        <button type="button" class="small" id="faceTurn" title="Turn the picture a quarter to the right">Turn picture 90°</button></div>
+    </div>
+    <div class="ft"><span class="muted" id="faceMsg" style="margin-right:auto"></span>
+      <button value="cancel">Cancel</button><button class="primary" type="button" id="faceUse" disabled>Use this face</button></div>
+  </form>
+</dialog>
+
 <dialog id="customDlg">
   <form method="dialog">
     <div class="hd">Import a custom part</div>
@@ -1782,7 +1806,7 @@ $("nlTools").innerHTML = NL_GROUPS.map(([id, , name]) => `<div class="grp" id="n
 for (const [id, , , , tools] of NL_GROUPS) NL_PLACES["nlg-" + id] = tools;
 // The print's settings: [group, name, where its Next takes the view, its parts: [heading ("" for none), rows]]. "^id": the row the control is in
 const NL_SETS = [
-  ["part", "Part", "overlay", [["", ["part", "rbPartBtn", "headTypeRow", "fitRow", "heldRow", "customPart", "ownStkRow", "sideRow"]],
+  ["part", "Part", "overlay", [["", ["partFindRow", "part", "rbPartBtn", "headTypeRow", "fitRow", "heldRow", "customPart", "ownStkRow", "sideRow"]],
     ["How the print lies on it", ["^projection", "mappingHint", "unrollRow"]]]],
   ["place", "Placement", "overlay", [["", ["placeLock", "placeRow", "^scale", "scaleYRow", "scaleHint", "^scaleSplit"]],
     ["Space at the edge", ["placeFillRow", "placeEdgeRow"]]]],
@@ -1848,7 +1872,7 @@ let nlSumT = 0;
 const nlSumSoon = () => { if (!nlSumT) nlSumT = requestAnimationFrame(() => { nlSumT = 0; nlSum(); }); };
 function nlSum() {
   if (!NL.homes) return;
-  const put = (el, t) => { if (el.textContent !== t) el.textContent = t; }, some = !!S.image, pl = S.place || {}, base = some ? PLACE_FOR($("part").value, S.side) : {};
+  const put = (el, t) => { if (el.textContent !== t) el.textContent = t; }, some = !!S.image, pl = S.place || {}, base = some ? placeOn($("part").value, S.side) : {};
   const moved = some && !unrollOn() ? ["x", "y", "s", "sy", "fill", "edge"].filter((k) => (pl[k] ?? base[k] ?? null) !== (base[k] ?? null)).length : 0;
   const n = { part: nlChanged("part").length, place: moved, outline: nlChanged("outline").length, file: nlChanged("file").length, touch: 0,
     colour: nlChanged("colour").length + (S.colorsAuto ? 0 : 1) + Object.keys(S.remap || {}).length + (S.split || []).length + (S.drop || []).length };
@@ -2514,9 +2538,34 @@ $("tilesOnly").onchange = () => loadList();
 function addPart(p) {
   if (S.parts.some((x) => x.design === p.design)) return;
   S.parts.unshift(p);
+  [...$("part").options].filter((o) => o.value === p.design).forEach((o) => o.remove());  // it was among the parts to choose from
   const o = document.createElement("option"); o.value = p.design; o.textContent = p.label;
   $("part").prepend(o);
 }
+// The parts with one flat face for a print (flatparts.py) that haven't been used yet: in the list too,
+// each made ready from the LDraw library when it is picked.
+const flatLabel = (p) => `${p.part} ${p.title} (${p.face.toLowerCase()}, whole face)`;
+const flatWaiting = (design) => /^photo-/.test(design || "") && !S.parts.some((p) => p.design === design);
+// Where the open print starts on a part: on a whole face, a picture of other proportions keeps its own and is
+// as large as fits (a few per cent off is stretched to it).
+function placeOn(design, face) {
+  const pl = PLACE_FOR(design, face), f = (S.parts.find((p) => p.design === design) || {}).size, d = S.data;
+  if (!f || !d || !d.width || !d.height) return pl;
+  const k = (d.width / d.height) / (f[0] / f[1]);  // over 1: wider than the face
+  return Math.abs(k - 1) < .03 ? pl : k > 1 ? { ...pl, sy: Math.round(100 / k) } : { ...pl, s: Math.round(100 * k), sy: 100 };
+}
+const samePlace = (a, b) => ["x", "y", "s"].every((k) => (a[k] || 0) === (b[k] || 0)) && (a.sy ?? a.s) === (b.sy ?? b.s) && !a.fill === !b.fill;
+async function flatReady(design) {
+  if (flatWaiting(design)) addPart((await api("/api/photo/part", { part: design.slice(6) })).part);
+}
+// What is typed to find a part, as words ("1x6" is "1 x 6"), and whether a part has them all in its number or name.
+const partWords = (q) => q.toLowerCase().replace(/(\d)\s*x\s*(?=\d)/g, "$1 x ").trim().replace(/ x /g, "_x_").split(/\s+/).filter(Boolean).map((w) => w.replace(/_x_/g, " x "));
+function partHas(part, title, words) {
+  const t = title.toLowerCase(), has = (w) => { const i = t.indexOf(w); return i >= 0 && (!/^\d/.test(w) || !/[\d.]/.test(t[i - 1] || " ")) && (!/\d$/.test(w) || !/\d/.test(t[i + w.length] || " ")); };
+  return words.every((w) => part.toLowerCase().startsWith(w) || has(w));
+}
+// those numbered so first
+const partOrder = (words) => (a, b) => (b.part === words[0]) - (a.part === words[0]) || b.part.startsWith(words[0]) - a.part.startsWith(words[0]);
 // A print can be for another revision of its mould's mesh, which the server finds out when it is
 // opened: it is on that one's part from then on, in the project too.
 const baseDesign = (d) => /^custom-/.test(d || "") ? d : String(d || "").replace(/-rev[a-z0-9]+$/, "");
@@ -2564,14 +2613,15 @@ async function selectImage(ref, design) {
   $("name").value = deco && stem ? `${stem}p${deco}.dat` : ref.replace(/^upload:/, "").replace(/\.\w+$/, "") + ".dat";
   if (p.kind === "sticker" && t.sticker) { $("name").value = t.sticker.name; $("title").value = t.sticker.title; }
   else {
-    // as LDraw names prints: "Minifig Torso with White Shirt and Jacket Pattern", "Tile  1 x  2 with ... Pattern"
-    const base = ldrawDims(p.kind === "tile" && !(p.title || "").startsWith("Tile") ? `Tile ${p.z} x ${p.x}` : p.title);
+    const base = partTitle(p);
     $("title").value = t.print ? `${base} with ${t.print} Pattern` : `${base} with Pattern${m ? " " + m[1] : ""}`;
   }
   schedule(0);
 }
 
 // LDraw pads the numbers of a part's size to two places: "Tile  1 x  2", "Brick  1 x  2 x  2".
+// as LDraw names prints: "Minifig Torso with White Shirt and Jacket Pattern", "Tile  1 x  2 with ... Pattern"
+const partTitle = (p) => ldrawDims(p.kind === "tile" && !(p.title || "").startsWith("Tile") ? `Tile ${p.z} x ${p.x}` : p.title);
 const ldrawDims = (t) => String(t || "").replace(/\s*(\d+(?:\.\d+)?(?:\s*x\s*\d+(?:\.\d+)?)+)/g,
   (_, dims) => " " + dims.split(/\s*x\s*/).map((n) => n.split(".")[0].length < 2 ? " " + n : n).join(" x ")).trim();
 // Tiles and stickers are flat: one image, no sides. A sticker is cut to its own shape on the server.
@@ -2742,6 +2792,7 @@ function currentPart() {
   return S.parts.find((p) => p.design === v) || {};
 }
 function onPart(reconvert = true) {
+  partWas = { design: $("part").value };
   $("customPart").style.display = $("part").value === "custom" ? "grid" : "none";
   const own = !!currentPart().own;
   const stk = currentPart().kind === "sticker" && !own && (S.items[S.image] || {}).sticker;
@@ -2774,7 +2825,7 @@ function rbPartOf() {
   const it = S.pkey && P.data ? P.data.items.find((x) => x.key === S.pkey) : null, v = $("part").value;
   if (it && it.part) return { part: it.part };
   const design = (it && it.design) || (v !== "custom" ? v : "");
-  if (design.startsWith("photo-")) return { part: design.slice(6) };  // a photo's part (flatparts.py)
+  if (design.startsWith("photo-")) return { part: design.slice(6).split("~")[0] };  // a photo's part (flatparts.py)
   // the server turns the texture's design (11003626) into the mould (3626), and its decoration into the print
   const decoration = (it && it.decoration) || ((S.image || "").match(/^(\d+)_/) || [])[1] || "";
   return design ? { design, decoration } : null;
@@ -2802,15 +2853,203 @@ $("rbPartBtn").onclick = () => {
   const r = rbPartOf(), part = $("rbPartBtn").dataset.part;
   if (r) api("/api/rebrickable/open", part ? { part } : r).catch((e) => { $("err").textContent = e.message; });
 };
-$("part").onchange = () => {
+let partWas = null;  // the part shown last, to stay on while a new one is made ready
+$("part").onchange = async () => {
+  const was = partWas, before = partOf({ part: was ? was.design : "" }), v = $("part").value,
+    wasAt = was && placeOn(was.design, S.side);
+  if (flatWaiting(v)) {
+    $("part").value = was ? was.design : "custom";
+    const pic = S.image;
+    try { await flatReady(v); } catch (e) { $("err").textContent = e.message; return; }
+    if (S.image !== pic || $("part").value !== (was ? was.design : "custom")) return;  // something else was opened or picked meanwhile
+    $("part").value = v;
+  }
   // your own sticker's title is made from its size, unless you type one
   if (currentPart().own) {
     if (/^Tile\b|^\s*with Pattern/.test($("title").value)) $("title").value = "";
     // the print stays on its outline: as it is, at 100% (a tile's 97% would pull it off its cut line)
     if (!S.place.x && !S.place.y && S.place.s === 97 && S.place.sy == null) { S.place = { ...NOPLACE(), s: 100 }; showPlace(); }
+  } else {
+    // a print still where it started on the last part goes where it starts on this one
+    const at = placeOn(v, (currentPart().faces || []).includes(S.side) ? S.side : (currentPart().faces || [])[0]);
+    if (wasAt && samePlace(S.place, wasAt) && !samePlace(at, wasAt)) { S.place = { ...at, ...(S.place.edge ? { edge: S.place.edge } : {}) }; showPlace(); }
+    // the title says which part it is, as long as it starts with the last one's
+    const title = $("title").value, to = currentPart(), from = was && was.design === "custom" ? (/^Tile +[\d.]+ x +[\d.]+ with /.exec(title) || [""])[0]
+      : before.own || !before.kind ? "" : partTitle(before) + " with ";
+    if (from && title.startsWith(from) && to.kind) $("title").value = partTitle(to) + " with " + title.slice(from.length);
   }
-  onPart();
+  onPart(); saveItemSoon();
 };
+// The search above the list: over every part in it. Up and Down move, Enter picks, Esc clears.
+// Below the list's own: every part of the LDraw library, to pick a flat face of (faceOpen).
+const PF = { hits: [], at: 0, run: 0, wait: 0 };
+function partFind() {
+  const words = partWords($("partFind").value), box = $("partHits");
+  PF.at = 0;
+  PF.hits = !words.length ? [] : [...$("part").options].filter((o) => o.value !== "custom" && o.value !== "ownsticker").map((o) => {
+    const [, part, title] = /^(?:Custom: )?(\S+) ?(.*)$/.exec(o.textContent) || [, "", o.textContent];
+    return { design: o.value, part, title, label: o.textContent };
+  }).filter((p) => partHas(p.part, p.title, words)).sort(partOrder(words));
+  // of a part that is there twice, first the one a picture of your own fits: LEGO's textures have their own place on it
+  if (!/^\d+_\d+_/.test(S.image || "")) PF.hits.sort((a, b) => a.part === b.part ? /^photo-/.test(b.design) - /^photo-/.test(a.design) : 0);
+  box.hidden = !words.length; $("partFind").setAttribute("aria-expanded", String(!!words.length));
+  PF.hits = PF.hits.slice(0, 100);
+  const run = ++PF.run, q = $("partFind").value.trim();
+  clearTimeout(PF.wait);
+  partShow(q.length > 1 ? "Searching the LDraw library…" : "");
+  box.scrollTop = 0; partAt(0);
+  if (q.length > 1) PF.wait = setTimeout(async () => {
+    let lib = [], say = "";
+    try { lib = await api("/api/flat/search?q=" + encodeURIComponent(q)); } catch (e) { say = e.message; }
+    if (run !== PF.run) return;
+    PF.hits = PF.hits.concat(lib.map((p) => ({ pick: p.part, part: p.part, title: p.title, label: `${p.part} ${p.title}` })));
+    partShow(say || (PF.hits.length ? "" : "No part found. You can add your own with + Add part, Your own image or mesh."));
+    partAt(PF.at);
+  }, 200);
+}
+function partShow(say) {
+  $("partHits").innerHTML = PF.hits.map((p, i) => (p.pick && (!i || !PF.hits[i - 1].pick) ? '<div class="sep">Any part in your LDraw library: pick a flat face</div>' : "")
+    + `<div role="option" id="partHit${i}" data-i="${i}">${esc(p.label)}${p.pick ? "…" : ""}</div>`).join("") + (say ? `<div class="none">${esc(say)}</div>` : "");
+}
+function partAt(i) {
+  PF.at = Math.max(0, Math.min(PF.hits.length - 1, i));
+  $("partHits").querySelectorAll("[data-i]").forEach((d, k) => { d.classList.toggle("at", k === PF.at); d.setAttribute("aria-selected", String(k === PF.at)); if (k === PF.at) d.scrollIntoView({ block: "nearest" }); });
+  if (PF.hits.length) $("partFind").setAttribute("aria-activedescendant", "partHit" + PF.at); else $("partFind").removeAttribute("aria-activedescendant");
+}
+function partTake(i) {
+  const p = PF.hits[i]; if (!p) return;
+  $("partFind").value = ""; partFind();
+  if (p.pick) faceOpen(p.pick, p.title); else partSet(p.design);
+}
+function partSet(design) {
+  if ($("part").value === design) return;
+  $("part").value = design; $("part").dispatchEvent(new Event("change", { bubbles: true }));
+}
+/* ---------- a flat face of any LDraw part, for the open picture (flatparts.faces) ---------- */
+const FP = { run: 0, d: null, at: -1, over: -1, turn: 0, yaw: 0, pitch: 0, dist: 1, view: null };
+async function faceOpen(part, title) {
+  const run = ++FP.run;
+  Object.assign(FP, { d: null, at: -1, over: -1, turn: 0 });
+  $("faceTitle").textContent = `${part} ${title}`; $("faceMsg").textContent = ""; $("faceWait").textContent = "Reading the part…"; faceSay();
+  $("faceDlg").showModal();
+  if (!FP.view) {
+    FP.view = makeView($("faceGl")); FP.cam = new THREE.PerspectiveCamera(30, 1, 0.1, 5000); FP.ray = new THREE.Raycaster();
+    new ResizeObserver(() => faceDraw()).observe($("faceStage"));
+  }
+  if (FP.view.group) { FP.view.scene.remove(FP.view.group); FP.view.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); FP.view.group = null; }
+  faceDraw();
+  try {
+    const d = await api("/api/flat/faces?part=" + encodeURIComponent(part));
+    if (run !== FP.run) return;
+    FP.d = d;
+    $("faceWait").textContent = d.faces.length ? "" : "This part has no flat face large enough for a print.";
+    // the picture, shown on the face picked
+    if (S.image) new THREE.TextureLoader().load("/img/" + encodeURIComponent(S.image), (t) => { if (run === FP.run) { FP.tex = t; facePaint(); } });
+    faceBuild();
+  } catch (e) { if (run === FP.run) $("faceWait").textContent = e.message; }
+}
+function faceBuild() {
+  const d = FP.d, g = new THREE.Group(), geo = new THREE.BufferGeometry(), pos = new Float32Array(d.tris);
+  g.rotation.x = Math.PI;  // LDraw is -Y up
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(pos.length), 3));
+  geo.computeVertexNormals();
+  FP.mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 }));
+  g.add(FP.mesh);
+  const lines = new THREE.BufferGeometry(); lines.setAttribute("position", new THREE.BufferAttribute(new Float32Array(d.edges), 3));
+  g.add(new THREE.LineSegments(lines, new THREE.LineBasicMaterial({ color: 0x222222 })));
+  geo.computeBoundingSphere(); FP.mid = geo.boundingSphere.center.clone().applyEuler(g.rotation);
+  Object.assign(FP, { yaw: -0.5, pitch: 0.45, dist: Math.max(1, geo.boundingSphere.radius) * 4.2 });
+  FP.pic = null; FP.view.scene.add(FP.view.group = g);
+  facePaint();
+}
+// The faces to choose are light, the one under the mouse and the one picked in the accent colour; the picture lies on it.
+function facePaint() {
+  const d = FP.d; if (!d || !FP.view.group) return;
+  const col = FP.mesh.geometry.attributes.color, own = [.36, .37, .4], open = [.9, .9, .9], over = [.62, .76, 1], at = [.45, .64, .97];
+  d.on.forEach((f, i) => { const c = f < 0 ? own : f === FP.at ? at : f === FP.over ? over : open; for (let k = 0; k < 3; k++) col.setXYZ(3 * i + k, ...c); });
+  col.needsUpdate = true;
+  if (FP.pic) { FP.view.group.remove(FP.pic); FP.pic.geometry.dispose(); FP.pic.material.dispose(); FP.pic = null; }
+  if (FP.at >= 0 && FP.tex && S.image) {
+    let { origin: o, u, v } = d.faces[FP.at];
+    const add = (a, b, k = 1) => a.map((x, i) => x + k * b[i]), len = (a) => Math.hypot(...a);
+    for (let i = 0; i < FP.turn; i++) [o, u, v] = [add(o, u), v, u.map((x) => -x)];  // as flatparts.turned
+    const k = (FP.tex.image.width / FP.tex.image.height) / (len(u) / len(v)), sx = Math.abs(k - 1) < .03 || k > 1 ? 1 : k, sy = Math.abs(k - 1) < .03 || k < 1 ? 1 : 1 / k;  // as placeOn
+    const a = u.map((x) => x * sx), b = v.map((x) => x * sy), n = new THREE.Vector3(...v).cross(new THREE.Vector3(...u)).normalize().multiplyScalar(.05).toArray();
+    const c = add(add(add(o, u, (1 - sx) / 2), v, (1 - sy) / 2), n), g = new THREE.BufferGeometry();
+    const p = [c, add(c, b), add(add(c, a), b), c, add(add(c, a), b), add(c, a)];
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(p.flat()), 3));
+    g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1]), 2));
+    FP.pic = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: FP.tex, side: THREE.DoubleSide, transparent: true }));
+    FP.view.group.add(FP.pic);
+  }
+  faceDraw();
+}
+function faceDraw() {
+  const box = $("faceStage"), w = box.clientWidth, h = box.clientHeight, v = FP.view;
+  if (!v || !w || !h) return;
+  v.renderer.setSize(w, h, false);
+  FP.cam.aspect = w / h; FP.cam.updateProjectionMatrix();
+  const m = FP.mid || new THREE.Vector3();
+  FP.cam.position.set(m.x + FP.dist * Math.sin(FP.yaw) * Math.cos(FP.pitch), m.y + FP.dist * Math.sin(FP.pitch), m.z + FP.dist * Math.cos(FP.yaw) * Math.cos(FP.pitch));
+  FP.cam.lookAt(m); FP.cam.updateMatrixWorld();
+  v.light.position.copy(FP.cam.position); v.light.target.position.copy(m); v.light.target.updateMatrixWorld();
+  v.renderer.render(v.scene, FP.cam);
+}
+function faceSay() {
+  const f = FP.d && FP.d.faces[FP.at], n = (x) => +x.toFixed(2);
+  $("faceSays").textContent = f ? `${f.face}, ${n(FP.turn % 2 ? f.z : f.x)} × ${n(FP.turn % 2 ? f.x : f.z)} studs` : "No face picked yet";
+  $("faceTurn").style.visibility = f ? "" : "hidden"; $("faceUse").disabled = !f;
+}
+function faceUnder(e) {
+  if (!FP.d || !FP.view.group) return -1;
+  const b = $("faceGl").getBoundingClientRect();
+  FP.ray.setFromCamera(new THREE.Vector2((e.clientX - b.left) / b.width * 2 - 1, 1 - (e.clientY - b.top) / b.height * 2), FP.cam);
+  FP.view.group.updateMatrixWorld(true);
+  const hit = FP.ray.intersectObject(FP.mesh)[0];
+  return hit ? FP.d.on[hit.faceIndex] : -1;
+}
+{
+  const c = $("faceGl"); let drag = null;
+  c.onpointerdown = (e) => { drag = { x: e.clientX, y: e.clientY, moved: 0 }; c.setPointerCapture(e.pointerId); };
+  c.onpointermove = (e) => {
+    if (drag) {
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      drag.moved += Math.abs(dx) + Math.abs(dy); drag.x = e.clientX; drag.y = e.clientY;
+      if (drag.moved > 4) { FP.yaw -= dx * .01; FP.pitch = Math.max(-1.55, Math.min(1.55, FP.pitch + dy * .01)); faceDraw(); }
+      return;
+    }
+    const f = faceUnder(e);
+    if (f !== FP.over) { FP.over = f; c.style.cursor = f >= 0 ? "pointer" : "grab"; facePaint(); }
+  };
+  c.onpointerup = (e) => {
+    const still = drag && drag.moved <= 4; drag = null;
+    if (!still) return;
+    const f = faceUnder(e);
+    if (f >= 0 && f !== FP.at) { FP.at = f; FP.turn = 0; $("faceMsg").textContent = ""; faceSay(); facePaint(); }
+  };
+  c.onpointercancel = () => { drag = null; };
+  c.onpointerleave = () => { if (!drag && FP.over >= 0) { FP.over = -1; facePaint(); } };
+  c.addEventListener("wheel", (e) => { e.preventDefault(); FP.dist = Math.max(5, Math.min(4000, FP.dist * Math.exp(e.deltaY * .001))); faceDraw(); }, { passive: false });
+}
+$("faceTurn").onclick = () => { FP.turn = (FP.turn + 1) % 4; faceSay(); facePaint(); };
+$("faceDlg").addEventListener("close", () => { if ($("faceDlg").open) return; FP.run++; if (FP.tex) FP.tex.dispose(); FP.tex = null; });
+$("faceUse").onclick = async () => {
+  const f = FP.d.faces[FP.at], design = `photo-${FP.d.part}~${f.id}${FP.turn ? "r" + FP.turn : ""}`, run = FP.run;
+  $("faceUse").disabled = true; $("faceMsg").textContent = "Cutting the face…";
+  try {
+    await flatReady(design);
+    if (run !== FP.run) return;
+    $("faceDlg").close(); partSet(design);
+  } catch (e) { if (run === FP.run) { $("faceMsg").textContent = e.message; $("faceUse").disabled = false; } }
+};
+$("partFind").oninput = partFind;
+$("partFind").onkeydown = (e) => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); partAt(PF.at + (e.key === "ArrowDown" ? 1 : -1)); }
+  else if (e.key === "Enter") { e.preventDefault(); partTake(PF.at); }
+  else if (e.key === "Escape" && $("partFind").value) { e.preventDefault(); e.stopPropagation(); $("partFind").value = ""; partFind(); }
+};
+$("partHits").onclick = (e) => { const d = e.target.closest("[data-i]"); if (d) partTake(+d.dataset.i); };
 // Your own sticker (stickers.OwnSticker): where it is cut, how thick, the image's scale.
 function ownReq() {
   return { outline: $("ownOutline").value, margin: +$("ownMargin").value || 0, color: $("ownColor").value,
@@ -3065,7 +3304,7 @@ for (const [id, key] of [["offXN", "x"], ["offYN", "y"], ["scaleN", "s"], ["scal
   $(id).addEventListener("change", apply);
   $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") { apply(); $(id).blur(); } });
 }
-$("placeReset").onclick = () => setPlace(PLACE_FOR($("part").value, S.side));
+$("placeReset").onclick = () => setPlace(placeOn($("part").value, S.side));
 $("nudge").onclick = (e) => {
   const b = e.target.closest("button"); if (!b) return;
   const [dx, dy] = b.dataset.d.split(",").map(Number), k = e.shiftKey ? 1 : 0.2;
@@ -9253,10 +9492,9 @@ $("photoBtn").onclick = () => {
 };
 // The parts whose number or name has every word typed ("1x6" is "1 x 6"), those numbered so first.
 function phList() {
-  const words = $("phFind").value.toLowerCase().replace(/(\d)\s*x\s*(?=\d)/g, "$1 x ").trim().replace(/ x /g, "_x_").split(/\s+/).filter(Boolean).map((w) => w.replace(/_x_/g, " x "));
-  const has = (t, w) => { const i = t.indexOf(w); return i >= 0 && (!/^\d/.test(w) || !/[\d.]/.test(t[i - 1] || " ")) && (!/\d$/.test(w) || !/\d/.test(t[i + w.length] || " ")); };
-  const hits = (PH.parts || []).filter((p) => { const t = p.title.toLowerCase(); return words.every((w) => p.part.startsWith(w) || has(t, w)); });
-  if (words.length) hits.sort((a, b) => (b.part === words[0]) - (a.part === words[0]) || b.part.startsWith(words[0]) - a.part.startsWith(words[0]));
+  const words = partWords($("phFind").value);
+  const hits = (PH.parts || []).filter((p) => partHas(p.part, p.title, words));
+  if (words.length) hits.sort(partOrder(words));
   const was = $("phSize").value, shown = hits.slice(0, 300);
   $("phSize").innerHTML = shown.map((p) => `<option value="${esc(p.design)}">${esc(p.part)} ${esc(p.title)}</option>`).join("") + `<option value="">Other size, as a flat tile…</option>`;
   const pick = words.length ? shown[0] : shown.find((p) => p.design === was) || shown.find((p) => p.part === "3068b");
@@ -10945,6 +11183,11 @@ function collectSettings() {
 // itself goes back to Auto rather than reusing an old "Max colours" value as exact.
 function migrateSplit(side) { return side.split || (side.keep || []).map(codeToRgb); }
 function applySettings(s) {
+  if (flatWaiting(s.part)) {  // used on another computer, or before its list was cleared
+    const key = S.pkey;
+    flatReady(s.part).then(() => { if (S.pkey === key) applySettings(s); }, (e) => { $("err").textContent = e.message; });
+    return;
+  }
   if ([...$("part").options].some((o) => o.value === s.part)) $("part").value = s.part;
   if (s.px != null) $("px").value = s.px;
   if (s.pz != null) $("pz").value = s.pz;
@@ -12066,6 +12309,8 @@ async function boot() {
   $("part").innerHTML = S.parts.map((p) => `<option value="${p.design}">${p.label}</option>`).join("")
                       + '<option value="custom">Custom size (no base part)</option>'
                       + '<option value="ownsticker">Sticker of your own (outline from the image)</option>';
+  const flat = (await api("/api/photo/parts").catch(() => [])).filter((p) => p.face && flatWaiting(p.design));
+  if (flat.length) $("part").insertAdjacentHTML("beforeend", `<optgroup label="More parts, for a picture that fills the face">${flat.map((p) => `<option value="${esc(p.design)}">${esc(flatLabel(p))}</option>`).join("")}</optgroup>`);
   S.mainColor = 15; setPickBtn($("mainBtn"), 15); setPickBtn($("partColorBtn"), S.partColor);
   labels(); showPlace(); renderSplit(); render(); loadList();
   refreshRb().catch(() => {});  // relabels the list when Rebrickable names arrive

@@ -4,6 +4,13 @@ Each release's section is its release note: the release workflow puts the sectio
 for the version in `pyproject.toml` on the Releases page, and stops when there is none. Write it for the people
 downloading the app.
 
+## Unreleased
+
+- The **Part** list has a search field: type a number or a name, such as *3010* or *brick 1 x 4*.
+- New in the **Part** list: 585 LDraw parts with a flat face, such as 3010 Brick 1 x 4, for a picture of your own. They were only under **Photo of a part** before. The face is cut from the part in your LDraw library, so no mesh is needed. The picture fills the face, or keeps its proportions where they differ.
+- New: a picture on **any part of your LDraw library**, without a mesh. Find the part with the same search, pick it under *Any part in your LDraw library*, and click the flat face the picture goes on. The picture shows on the face, and **Turn picture 90°** turns it. Curved surfaces can't be picked.
+- Picking another part in the list also changes the part's name at the start of the title.
+
 ## 0.37.2
 
 Letters redrawn from a font, also where the app does not find the text itself, and settings that are easier to find in the new layout for Prints. There is no 0.37.1.
