@@ -1980,6 +1980,7 @@ class App:
         pose, off = photo_head.find(rgb)
         found = off < photo_head.FOUND
         if found:
+            pose = photo_head.level(rgb, pose)
             others = [(photo.decode(p["data"]), photo_head.checked(p["pose"])) for p in (body.get("others") or [])[:photo_head.MOST]]
             if others:
                 pose = photo_head.match(rgb, pose, others)

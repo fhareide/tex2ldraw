@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import pytest
 
-from tex2ldraw import photo, photo_head
+from tex2ldraw import photo, photo_head, surfaces
 
 YELLOW, BLACK, RED = (240, 200, 40), (25, 20, 20), (190, 40, 40)
 
@@ -23,11 +23,11 @@ def texture(n=1024):
     return t
 
 
-def shoot(pose, w=600, h=500, back=(255, 255, 255)):
-    """The photo a camera at that pose takes of the head."""
+def shoot(pose, w=600, h=500, back=(255, 255, 255), t=None):
+    """The photo a camera at that pose takes of the head (t: its texture)."""
     img = np.full((h, w, 3), back, np.uint8)
     img[photo_head.silhouette(pose, w, h) > 0] = YELLOW
-    t = texture()
+    t = texture() if t is None else t
     v, u = np.mgrid[:2048, :2048] / 4 + 0.125
     p, n = photo_head._spots(u, v)
     at, c = photo_head.project(p.reshape(-1, 3), pose, w, h)
@@ -58,6 +58,21 @@ def test_a_head_is_found_and_its_turn_guessed(turned, t):
     assert off < 0.02 < photo_head.FOUND
     assert abs(got["tilt"] - 20) < 3 and abs(got["lean"] - 3) < 1.5 and abs(got["size"] - 0.026) < 0.0006
     assert abs(photo_head.guess_turn(turned[t], got) - t) <= 2
+
+
+@pytest.mark.parametrize("tilt", [0, 12, 25])
+@pytest.mark.parametrize("wrong", [-9, 9])
+def test_the_eyes_put_a_wrong_tilt_right(tilt, wrong):
+    face = np.full((1024, 1024, 3), YELLOW, np.uint8)
+    for x in (424, 600):   # their lower edge at photo_head.EYES
+        cv2.ellipse(face, (x, round(2 * (surfaces.LEGO_HEAD.cv + surfaces.LEGO_HEAD.sv * photo_head.EYES)) - 45), (32, 45), 0, 0, 360, BLACK, -1)
+    true = pose(tilt=float(tilt), turn=12.0)
+    got = photo_head.level(shoot(true, t=face), {**true, "tilt": float(tilt + wrong)})
+    assert abs(got["tilt"] - tilt) <= 3 and {**got, "tilt": true["tilt"]} == true
+
+
+def test_without_eyes_the_tilt_stays():
+    assert photo_head.level(shoot(pose(), t=np.full((1024, 1024, 3), YELLOW, np.uint8)), pose(tilt=29.0)) == pose(tilt=29.0)
 
 
 def test_a_photo_unrolls_to_the_texture_where_it_shows(turned):
