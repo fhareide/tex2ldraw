@@ -134,6 +134,23 @@ def _samples(lab: np.ndarray, points) -> list[tuple[int, int, np.ndarray]]:
     return out
 
 
+def _even(rgb: np.ndarray, points) -> np.ndarray:
+    """The picture without slow changes of light across it, such as a shadow on one side. Each pixel close to one of
+    the colours pointed at tells how light it is there, and the light changes slowly from place to place."""
+    h, w = rgb.shape[:2]
+    k = min(1, 300 / max(h, w))
+    small = cv2.resize(rgb, None, fx=k, fy=k, interpolation=cv2.INTER_AREA).astype(np.float32)
+    flat = np.stack([c for *_, c in _samples(small, points)])
+    light, slow = np.ones(small.shape[:2], np.float32), 0.08 * max(small.shape)
+    for _ in range(12):   # better light finds more pixels their colour, and the other way round
+        off = np.linalg.norm(_lab((small / light[..., None]).clip(0, 255))[:, :, None] - _lab(flat[None]), axis=-1)
+        own = flat[off.argmin(-1)].mean(-1)
+        sure = np.exp(-(off.min(-1) / 12) ** 2) * (own > 60)   # black says nothing about the light
+        seen = np.log((small.mean(-1) + 4) / (own + 4)) * sure
+        light = np.exp(cv2.GaussianBlur(seen, (0, 0), slow) / (cv2.GaussianBlur(sure, (0, 0), slow) + 1e-3))
+    return (rgb / cv2.resize(light, (w, h))[..., None]).clip(0, 255).astype(np.uint8)
+
+
 def flatten(rgb: np.ndarray, colours) -> np.ndarray:
     """Every pixel in one of the colours pointed at (the bare plastic is one of them: the vectorizer's
     colour list makes it 16).
@@ -143,7 +160,7 @@ def flatten(rgb: np.ndarray, colours) -> np.ndarray:
     if not len(colours):
         return rgb
     h, w = rgb.shape[:2]
-    lab = _lab(cv2.bilateralFilter(rgb, 9, 30, 5))
+    lab = _lab(cv2.bilateralFilter(_even(rgb, colours), 9, 30, 5))
     colours = [c for *_, c in _samples(lab, colours)]
     off = np.stack([np.linalg.norm(lab - c, axis=-1) for c in colours])
     reach = 2 * round(0.008 * max(h, w)) + 1
