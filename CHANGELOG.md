@@ -4,7 +4,9 @@ Each release's section is its release note: the release workflow puts the sectio
 for the version in `pyproject.toml` on the Releases page, and stops when there is none. Write it for the people
 downloading the app.
 
-## Unreleased
+## 0.38.1
+
+A line set to Follow mesh no longer turns a flat face one colour.
 
 - Fixed: a whole flat face, such as a torso's front, turned one colour in 3D and in the saved part when a line on it was set to **Follow mesh** (N). A flat face has no edges to follow, so the line now stays as it was and the app says so. Prints already saved with such a line come out right too: open the print and save the part again.
 - The orange dashed lines in **Vectors** say what they are when you point at them: lines that follow the part's mesh. A line that has nothing to follow is no longer drawn dashed.
