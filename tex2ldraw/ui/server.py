@@ -2567,7 +2567,7 @@ class App:
                 "unroll": body.get("_unroll"), "unroll_hint": self._unroll_hint(body),
                 "held": self._held_back(body),
                 "faces": faces, "stats": stats, "codes": res.codes_used, "outline": outline,
-                "vectors": vec, "vector_errors": res.vector_errors, "symmetry": sym,
+                "vectors": vec, "vector_errors": res.vector_errors, "idle_lines": res.idle, "symmetry": sym,
                 "mapping": res.surface.mapping if res.surface is not None else None,
                 "ldu": self._ldu_map(body, q, opt, res, pad),
                 "text": {"words": res.text, "fonts": list(text_mod.installed()), "more": text_mod.other_fonts()}

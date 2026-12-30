@@ -90,6 +90,9 @@ class Result:
     # lines that follow the mesh: {chain index: where the colours now meet along the part's edges,
     # as the line's points (the vectors' working px)}, see follow_mesh
     follow: dict = field(default_factory=dict)
+    # the lines set to follow the mesh that have none of its edges to follow (chain indices), built as
+    # ordinary lines; not those beside a region that is not valid, of which nothing can be said
+    idle: list[int] = field(default_factory=list)
 
 
 def prepare_surface(surface: Surface, w: int, h: int) -> tuple[Surface, tuple[int, int, int, int]]:
@@ -1086,6 +1089,36 @@ def _whole_triangles(surface: Surface, chains: list[dict], to_frame) -> Surface:
     return surface if cells is surface.cells else surface._with(cells, surface.tex_size)
 
 
+def _lay_lines(polys: list, codes, chains: list[dict], surface: Surface, to_frame, back):
+    """The lines that follow the mesh laid on it (follow_mesh) and where they went (follow_paths).
+    -> (surface, polys, codes, follow, decided, beside)."""
+    surface = _whole_triangles(surface, chains, to_frame)
+    cells = surface.areas()
+    follow, decided, beside, sides = {}, {}, set(), {}
+    if cells:
+        owner = []
+        groups = [c.parent for c in surface.cells] if surface.subdivided else None
+        polys, codes = follow_mesh(polys, codes, chains, cells, to_frame, owner, decided, beside, sides, groups)
+        on_part = surface.cells
+        follow = follow_paths(polys, chains, to_frame, back, owner, cells, sides,
+                              lambda ci, pts: on_part[ci].points(np.asarray(pts, float)))
+    return surface, polys, codes, follow, decided, beside
+
+
+def _idle_lines(polys: list, codes, chains: list[dict], surface: Surface, to_frame, back, follow: dict) -> set[int]:
+    """The lines set to follow the mesh that have none of its edges to follow: their two areas meet
+    along no edge of the part, as inside one flat face. follow: the paths with all the lines laid;
+    a line without one there is tried alone, as another line may have taken its area."""
+    idle = set()
+    for i, c in enumerate(chains):
+        if not c.get("mesh") or i in follow or int(c["left"]) < 0 or int(c["right"]) < 0:
+            continue
+        alone = [x if k == i else {**x, "mesh": False} for k, x in enumerate(chains)]
+        if i not in _lay_lines(polys, codes, alone, surface, to_frame, back)[3]:
+            idle.add(i)
+    return idle
+
+
 def _mesh_from_vectors(q: Quantized, opt: Options, colors: dict[int, LDColor], surface: Surface | None,
                        vectors: dict, P: Placed) -> Result:
     placed = vectors.get("space") != "texture"
@@ -1104,17 +1137,18 @@ def _mesh_from_vectors(q: Quantized, opt: Options, colors: dict[int, LDColor], s
     to_frame = (lambda p: np.asarray(p, float)) if placed else P.pt
     if surface is not None:
         surface = surface.scaled(W, H).merged()  # a flat face cuts nothing
-        surface = _whole_triangles(surface, vectors["chains"], to_frame)
+    follow, decided, beside = {}, {}, set()
+    back = (lambda p: p) if placed else (lambda p: (p - np.asarray(P.t)) / np.asarray(P.k))
+    chains = vectors["chains"]
+    idle = {i for i, c in enumerate(chains) if c.get("mesh")}  # on no part, all of them
+    if surface is not None:
+        got = _lay_lines(polys, region_codes, chains, surface, to_frame, back)
+        idle = _idle_lines(polys, region_codes, chains, surface, to_frame, back, got[3])
+        if idle:  # on a flat face, say: laying them would only make the whole face one colour
+            chains = [{k: x for k, x in c.items() if k != "mesh"} if i in idle else c for i, c in enumerate(chains)]
+            got = _lay_lines(polys, region_codes, chains, surface, to_frame, back)
+        surface, polys, region_codes, follow, decided, beside = got
         cells = surface.areas()
-    follow, decided, beside, sides = {}, {}, set(), {}
-    if cells:
-        owner = []
-        groups = [c.parent for c in surface.cells] if surface.subdivided else None
-        polys, region_codes = follow_mesh(polys, region_codes, vectors["chains"], cells, to_frame, owner, decided, beside, sides, groups)
-        back = (lambda p: p) if placed else (lambda p: (p - np.asarray(P.t)) / np.asarray(P.k))
-        on_part = surface.cells
-        follow = follow_paths(polys, vectors["chains"], to_frame, back, owner, cells, sides,
-                              lambda ci, pts: on_part[ci].points(np.asarray(pts, float)))
     flat = surface and surface.flat_maps()
     faces = triangulate(polys, region_codes, _params(q, opt), cells, flat=flat)
     if decided:
@@ -1122,8 +1156,10 @@ def _mesh_from_vectors(q: Quantized, opt: Options, colors: dict[int, LDColor], s
         faces = follow_cells(faces, decided, beside, cells, _params(q, opt), flat,
                              lambda ci, pts: on_part[ci].points(np.asarray(pts, float)))
     used = sorted(set(int(f[0]) for f in faces))
+    broken = set(errors)
     return Result(faces, W, H, q, colors, 0, used, surface, [], vec, errors,
-                  to_tex=P.to_tex, vec_to_tex=_vec_to_tex(q, P, placed), follow=follow)
+                  to_tex=P.to_tex, vec_to_tex=_vec_to_tex(q, P, placed), follow=follow,
+                  idle=sorted(i for i in idle if not broken & {int(chains[i]["left"]), int(chains[i]["right"])}))
 
 
 def convert(path: str, opt: Options, surface: Surface | None = None) -> Result:

@@ -253,3 +253,45 @@ def test_a_line_along_a_crease_is_found_and_one_across_it_or_off_it_is_not():
     assert runs == {0: [[0, 3]]}
     # a gentler bend than the angle asked for is no crease
     assert crease_runs(_bent(20), chains, lambda p: np.asarray(p, float), angle=40) == {}
+
+
+def _face(xs):
+    """A flat 10 x 10 print on a part whose facets meet at xs."""
+    from tex2ldraw.surfaces import Cell, Surface
+    cells = []
+    for k, (a, b) in enumerate(zip([0, *xs], [*xs, 10])):
+        # each facet bends away from the last, so they are not one flat face
+        A = np.array([[1, 0, 0], [0, 1, 0], [0.2 * k, 0, -0.2 * k * a]], float)
+        cells.append(Cell(np.array([[a, 0], [b, 0], [b, 10], [a, 10]], float), A))
+    return Surface("test", cells, (10, 10))
+
+
+def _lay(polys, chains, surface):
+    from tex2ldraw.pipeline import _idle_lines, _lay_lines
+    f = lambda p: np.asarray(p, float)
+    got = _lay_lines(polys, np.arange(len(polys)), chains, surface, f, lambda p: p)
+    return got, _idle_lines(polys, np.arange(len(polys)), chains, surface, f, lambda p: p, got[3])
+
+
+def test_a_line_inside_one_flat_face_has_nothing_to_follow():
+    pin = box(4, 4, 6, 6)
+    ring = [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]]
+    polys = [box(0, 0, 10, 10).difference(pin), pin]
+    chains = [{"pts": ring[:3], "left": 0, "right": 1, "mesh": True}, {"pts": ring[2:], "left": 0, "right": 1}]
+    got, idle = _lay(polys, chains, _face([]))
+    assert set(got[4]) == {0} and idle == {0}  # laid, it would decide the whole face's colour
+
+
+def test_a_line_along_an_edge_of_the_part_still_follows_it():
+    polys, chains = halves(5.4)
+    chains[0]["mesh"] = True
+    got, idle = _lay(polys, chains, _face([5]))
+    assert 0 in got[3] and not idle
+
+
+def test_the_page_is_told_which_lines_have_nothing_to_follow():
+    import os
+    from tex2ldraw import pipeline as pl
+    page = open(os.path.join(os.path.dirname(pl.__file__), "ui", "static", "index.html"), encoding="utf-8").read()
+    server = open(os.path.join(os.path.dirname(pl.__file__), "ui", "server.py"), encoding="utf-8").read()
+    assert '"idle_lines": res.idle' in server and "S.data.idle_lines.includes(ci)" in page

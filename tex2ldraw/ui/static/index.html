@@ -3985,11 +3985,27 @@ function refreshVectors() {
   if (JSON.stringify(S.vectors.chains) !== JSON.stringify(VE.vec.chains)) return false;  // set elsewhere (Restore)
   VE.bad = new Set(d.vector_errors || []);
   VE.vec.chains.forEach((c, ci) => VE.el.lines[ci] && VE.el.lines[ci].classList.toggle("bad", VE.bad.has(c.left) || VE.bad.has(c.right)));
+  meshMarks();
   const n = VE.bad.size, cap = VE.el.svg.closest(".pane")?.querySelector(".cap");
   if (cap) cap.textContent = n ? `Vectors: ${n} region${n > 1 ? "s" : ""} not valid (red): move points so outlines don't cross` : "Vectors (edited)";
   const m = VE.el.svg.querySelector(".vmesh");
   if (m && d.faces) m.innerHTML = svgFor(d, true).innerHTML;
   return true;
+}
+// Does this line follow the mesh? Not when it is set to but the last result found no edges of the part
+// for it to follow (on a flat face): it is built, and shown, as an ordinary line.
+const meshIdle = (ci) => !!(S.data && S.data.idle_lines && S.data.idle_lines.includes(ci));
+const onMesh = (c, ci) => !!c.mesh && !meshIdle(ci);
+// The dashes of a line that follows the mesh, and the tooltip that says what they are.
+function meshMarks() {
+  VE.vec.chains.forEach((c, ci) => {
+    const l = VE.el.lines[ci], h = VE.el.halos[ci], on = onMesh(c, ci);
+    if (!l || !h) return;
+    l.classList.toggle("mesh", on);
+    const t = h.querySelector("title");
+    if (on && !t) h.append(Object.assign(document.createElementNS(VNS, "title"), { textContent: "Follows the part's mesh. Click it and press N to switch that off." }));
+    else if (!on && t) t.remove();
+  });
 }
 // One halo (clickable) and one line per chain; rebuilt when chains come or go (merge, undo).
 function buildLines() {
@@ -3997,9 +4013,10 @@ function buildLines() {
   VE.vec.chains.forEach((c, ci) => {
     const h = document.createElementNS(VNS, "polyline"); h.setAttribute("class", "vh"); h.dataset.ci = ci;
     const l = document.createElementNS(VNS, "polyline");
-    l.setAttribute("class", "vl" + (VE.bad.has(c.left) || VE.bad.has(c.right) ? " bad" : "") + (VE.lines.has(ci) ? " sel" : "") + (c.mesh ? " mesh" : "")); l.style.pointerEvents = "none";
+    l.setAttribute("class", "vl" + (VE.bad.has(c.left) || VE.bad.has(c.right) ? " bad" : "") + (VE.lines.has(ci) ? " sel" : "")); l.style.pointerEvents = "none";
     VE.el.halos[ci] = h; VE.el.lines[ci] = l; cg.append(h, l);
   });
+  meshMarks();
   mirrorMarks();
   drawVectors();
   mirrorGhostSoon();
@@ -5354,6 +5371,7 @@ async function followMesh() {
   const err = (m) => { $("err").textContent = m; };
   const ch = VE.vec.chains, key = (p) => p[0] + "," + p[1];
   if (!curved()) return err("Follow mesh is for prints on a part's own mesh: this print isn't on one.");
+  const idle = ch.filter((c, ci) => c.mesh && meshIdle(ci));  // shown as ordinary lines, so N takes them as such
   const t = followTargets(), isInner = (c) => c.left >= 0 && c.right >= 0;
   if (!t.whole.length && !t.cut.length) return err("Follow mesh: select the lines whose colours should meet along the part's own edges (a line or a point on it; two or more points on a line for just the stretch between them), then N.");
   const cuts = t.cut.filter((x) => isInner(x.c));
@@ -5367,6 +5385,8 @@ async function followMesh() {
     VE.lines = new Set(lines.map((c) => ch.indexOf(c)).filter((i) => i >= 0));
     VE.line = VE.lines.size === 1 ? [...VE.lines][0] : null;
   };
+  const stale = lines.filter((c) => idle.includes(c));
+  for (const c of stale) delete c.mesh;
   const on = !lines.every((c) => c.mesh);
   const n = lines.length, s = n > 1 ? "s" : "", what = cuts.length ? (n > 1 ? "stretches" : "stretch") : "line" + s;
   if (!on) {
@@ -5385,10 +5405,23 @@ async function followMesh() {
   } catch (e) { for (const c of lines) delete c.mesh; tidy(); buildLines(); return err(e.message); }
   finally { busyOff(); }
   const moves = [], sets = [];
-  let missed = 0;
+  // a line with no edges to follow (inside one flat face) stays an ordinary line: laid on the mesh,
+  // it would give that whole face one colour
+  const laid = (c) => { const P = j.paths[ch.indexOf(c)]; return !!P && P.length >= 2; };
+  const missed = lines.filter((c) => !laid(c));
+  for (const c of missed) delete c.mesh;
+  if (missed.length === n) {
+    tidy(); buildLines();
+    if (stale.length) {  // what did nothing is off for good; the result is the same, so nothing to build
+      S.vectors = JSON.parse(JSON.stringify(VE.vec));
+      if (S.sides[S.side]) S.sides[S.side] = SIDE();
+      saveItemSoon();
+    }
+    return err(`Follow mesh: the part has no edges for ${n > 1 ? "these lines" : "this line"} to follow here (the face is flat), so ${n > 1 ? "they stay as they were" : "it stays as it was"}.`);
+  }
   for (const c of lines) {
+    if (missed.includes(c)) continue;
     const ci = ch.indexOf(c), P = j.paths[ci];
-    if (!P || P.length < 2) { missed++; continue; }
     const path = P.map((p) => [...p]), last = c.pts.length - 1;
     const ends = c.closed ? [[0, 0]] : [[0, 0], [last, path.length - 1]];
     for (const [k, q] of ends) {
@@ -5404,8 +5437,9 @@ async function followMesh() {
   for (const c of ch) if (c.closed) c.pts[c.pts.length - 1] = [...c.pts[0]];
   collapseTwins();
   tidy();
-  err(`${n} ${what} follow${n > 1 ? "" : "s"} the mesh: on the part's own edges, a point on each corner; each triangle ${n > 1 ? "they cross" : "it crosses"} goes whole to the side with more of it.`
-      + (missed ? ` ${missed} found no edges to follow and stay${missed > 1 ? "" : "s"} as drawn.` : ""));
+  const m = n - missed.length;
+  err(`${m} ${cuts.length ? (m > 1 ? "stretches" : "stretch") : m > 1 ? "lines" : "line"} follow${m > 1 ? "" : "s"} the mesh: on the part's own edges, a point on each corner; each triangle ${m > 1 ? "they cross" : "it crosses"} goes whole to the side with more of it.`
+      + (missed.length ? ` ${missed.length} found no edges to follow and stay${missed.length > 1 ? "" : "s"} as drawn.` : ""));
   buildLines();
   commitVectors();
 }
@@ -8408,7 +8442,7 @@ function o3Build() {
   }
   if (!V3.o3noLines) VE.vec.chains.forEach((c, ci) => {
     if (mirrorLocked(ci)) return;
-    const sig = (VE.lines.has(ci) ? "s" : "") + (c.mesh ? "m" : "") + JSON.stringify(c.pts);
+    const sig = (VE.lines.has(ci) ? "s" : "") + (onMesh(c, ci) ? "m" : "") + JSON.stringify(c.pts);
     let got = O3.lineCache.get(ci);
     if (!got || got.sig !== sig) {
       const pts = [];
@@ -8417,7 +8451,7 @@ function o3Build() {
       got = { sig, pts };
       O3.lineCache.set(ci, got);
     }
-    const col = VE.lines.has(ci) ? [1, 0.18, 0.58] : c.mesh ? [1, 0.69, 0.13] : [0, 0.8, 0.9];
+    const col = VE.lines.has(ci) ? [1, 0.18, 0.58] : onMesh(c, ci) ? [1, 0.69, 0.13] : [0, 0.8, 0.9];
     for (let i = 0; i < got.pts.length; i++) seg.push(got.pts[i]);
     for (let i = 0; i < got.pts.length / 3; i++) segCol.push(...col);
   });
