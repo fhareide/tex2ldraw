@@ -4,7 +4,7 @@ Each release's section is its release note: the release workflow puts the sectio
 for the version in `pyproject.toml` on the Releases page, and stops when there is none. Write it for the people
 downloading the app.
 
-## Unreleased
+## 0.39.0
 
 **The new layout for Prints is now on for everyone.** The old one will be discontinued soon. Until then you can tick **Use the old layout in Prints** in Settings; if you tried the new layout before and turned it off, you still have the old one. The **Parts** tab is not in the new layout: LDraw Part Studio opens plain parts instead. Tell us in an [issue](https://github.com/fhareide/tex2ldraw/issues) what keeps you on the old one.
 
