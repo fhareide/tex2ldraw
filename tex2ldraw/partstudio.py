@@ -4,7 +4,8 @@ when it is missing, and opening parts in it.
 A running Part Studio listens on 127.0.0.1 and writes its port and a token to instance.json in
 its settings folder; a part handed to it there opens as a new tab in the open window, which
 comes to the front. With none running, the program is started with the part. It is looked for
-where installs go on each system and in tex2ldraw's own settings folder, where tex2ldraw puts
+where it last ran from or the user said it is (it has no installer, so it can be anywhere), where
+installs go on each system and in tex2ldraw's own settings folder, where tex2ldraw puts
 the latest release when the user asks it to (checked against GitHub's size and SHA-256, as
 tex2ldraw's own updates are). LDRAW_PART_STUDIO names the program to use instead.
 
@@ -56,10 +57,98 @@ def _program_in(folder: str, plat: str = sys.platform) -> str | None:
     return p if os.path.isfile(p) else None
 
 
+def _where_file() -> str:
+    return os.path.join(os.path.dirname(config.config_path()), "partstudio.txt")
+
+
+def remember(program: str) -> None:
+    """Keep where the program is, for the next time it is not running."""
+    try:
+        if remembered() != program:
+            os.makedirs(os.path.dirname(_where_file()), exist_ok=True)
+            with open(_where_file(), "w", encoding="utf-8") as f:
+                f.write(program)
+    except OSError:
+        pass
+
+
+def remembered() -> str | None:
+    try:
+        with open(_where_file(), encoding="utf-8") as f:
+            p = f.read().strip()
+    except (OSError, ValueError):
+        return None
+    return p if p and os.path.isfile(p) else None
+
+
+def _program_of(pid: int, plat: str = sys.platform) -> str | None:
+    """The program file a process runs."""
+    try:
+        if plat == "win32":
+            import ctypes
+            from ctypes import wintypes
+            k = ctypes.WinDLL("kernel32", use_last_error=True)
+            k.OpenProcess.argtypes, k.OpenProcess.restype = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD), wintypes.HANDLE
+            k.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                     ctypes.POINTER(wintypes.DWORD))
+            k.CloseHandle.argtypes = (wintypes.HANDLE,)
+            h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                return None
+            try:
+                buf, n = ctypes.create_unicode_buffer(32768), wintypes.DWORD(32768)
+                return buf.value if k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)) else None
+            finally:
+                k.CloseHandle(h)
+        if plat == "darwin":
+            return subprocess.run(["ps", "-p", str(pid), "-o", "comm="], capture_output=True, text=True,
+                                  timeout=5).stdout.strip() or None
+        return os.readlink(f"/proc/{pid}/exe")
+    except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
+        return None
+
+
+_noted: tuple | None = None
+
+
+def note_running() -> None:
+    """Remember where a running Part Studio's program is. Cheap to call often: it only looks when
+    Part Studio's address file has changed."""
+    global _noted
+    path = os.path.join(settings_dir(), "instance.json")
+    try:
+        stamp = (path, os.stat(path).st_mtime_ns)
+        if stamp == _noted:
+            return
+        with open(path, encoding="utf-8") as f:
+            pid = int(json.load(f)["pid"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return
+    _noted = stamp
+    program = _program_of(pid)
+    # the file outlives a crash, and its number may be another program's by then
+    if program and os.path.basename(program).lower() in ("ldraw-part-studio", "ldraw-part-studio.exe") and os.path.isfile(program):
+        remember(program)
+
+
+def locate(folder: str, plat: str = sys.platform) -> str:
+    """The program in a folder the user picked, or in one inside it; remembered."""
+    folder = os.path.abspath(folder)
+    inside = sorted(glob.glob(os.path.join(glob.escape(folder), "*")), reverse=True)
+    for d in (folder, *(d for d in inside if os.path.isdir(d))):
+        if p := _program_in(d, plat):
+            remember(p)
+            return p
+    name = "LDraw Part Studio.app" if plat == "darwin" else "ldraw-part-studio" + (".exe" if plat == "win32" else "")
+    raise ValueError(f"No {name} in {folder}.")
+
+
 def find(plat: str = sys.platform) -> str | None:
     """The Part Studio program to start, or None."""
     if os.environ.get("LDRAW_PART_STUDIO"):
         return os.environ["LDRAW_PART_STUDIO"]
+    if p := remembered():
+        return p
     home = os.path.expanduser("~")
     places = []
     if plat == "darwin":
@@ -118,6 +207,7 @@ def open_parts(paths: list[str], popen=subprocess.Popen, wait: float = 20.0) -> 
     A mesh (.obj) is only made into a part by a window that is running: it is handed over once
     the new one answers, for up to `wait` seconds. Part Studio before 0.3.0 never does."""
     if hand_over(paths):
+        note_running()
         return "sent"
     program = find()
     if not program:

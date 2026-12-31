@@ -1716,6 +1716,12 @@ body.nl #vecBar.pick { max-height: 32px; overflow: hidden; align-content: flex-s
     <div>You can still change the colours. <b>Undo</b> or <b>Discard edits</b> unlocks the settings again.</div></div>
   <div class="ft"><label class="row" style="margin:0 auto 0 0"><input id="handNever" type="checkbox"> Don't show this again</label><button class="small" id="handNo">Not yet</button><button class="small primary" id="handYes" autofocus>Edit by hand</button></div>
 </dialog>
+<dialog id="psDlg" style="width:440px;max-width:92vw" aria-labelledby="psTitle">
+  <div class="hd" id="psTitle">LDraw Part Studio was not found</div>
+  <div class="bd"><div>If you have it, show Tex2LDraw the folder it is in. Otherwise Tex2LDraw can download it from GitHub (about 10 to 25 MB). The part opens in it afterwards.</div>
+    <div id="psErr" style="color:var(--bad)"></div></div>
+  <div class="ft"><button class="small" id="psNo" style="margin-right:auto">Cancel</button><button class="small" id="psGet">Download</button><button class="small primary" id="psFind" autofocus>Choose folder…</button></div>
+</dialog>
 <dialog id="wordDlg" style="width:420px;max-width:92vw" aria-labelledby="wordTitle">
   <div class="hd" id="wordTitle">What do these letters say?</div>
   <div class="bd"><label>Text<br><input id="wordText" type="text" autocomplete="off" spellcheck="false" style="width:100%" maxlength="80"></label>
@@ -2575,15 +2581,26 @@ function settled(name, design) {
   for (const t of [S.items[name], ...items.flatMap((it) => it.textures)]) if (t) { t.design = design; delete t.unsettled; }
   return design;
 }
+// Must the server be asked for the print's part first? One fitted in the background since the page
+// was loaded is no longer "auto", but the page does not have it either.
+const toFit = (t, design) => t.unsettled || ((t.auto || (t.known && !t.part && !t.sticker)) && !!design && !S.parts.some((p) => p.design === design));
+// Why the open print has no part, with a way to try again. Said again after each conversion, which clears messages.
+function sayNoFit() {
+  const f = S.noFit;
+  $("err").innerHTML = `${esc(f.why)} <button type="button" class="small" id="errFit">Try again</button>`;
+  $("errFit").onclick = () => { $("err").textContent = ""; if (S.pkey && P.data) openItem(S.pkey, P.data.folder); else openTexture(f.ref, f.design); };
+}
 async function selectImage(ref, design) {
   T.edits = {}; T.base = {}; S.mirrorAreas = {};
   const t0 = S.items[ref] || {};
-  if (t0.unsettled || (t0.auto && !S.parts.some((p) => p.design === design))) {
+  S.noFit = null;
+  if (toFit(t0, design)) {
     try {
       const j = await fitJob("/api/autopart", { design, image: ref }, `Fitting design ${design} to its original geometry`);
-      if (j) { addPart(j.part); design = settled(ref, j.design); t0.partners = j.partners; if (j.base_made) loadFamilies(); }
-      else $("err").textContent = "Fitting cancelled: open the print again to fit it.";
-    } catch (e) { $("err").textContent = e.message; }
+      if (j) { addPart(j.part); design = settled(ref, j.design); t0.partners = j.partners; if (j.face) t0.face = j.face; if (j.base_made) loadFamilies(); }
+      else S.noFit = { ref, design, why: "Fitting was cancelled, so the print has no part yet." };
+    } catch (e) { S.noFit = { ref, design, why: e.message }; }
+    if (S.noFit) sayNoFit();
   }
   if (t0.part && !S.parts.some((p) => p.design === t0.part.design)) addPart(t0.part);  // a sticker sheet
   S.colorsAuto = true;  // a new image: let the colour tree find its own count again
@@ -3429,6 +3446,7 @@ async function convert() {
     if (S.remapLoaded) S.remapLoaded = false;
     else reconcileRemap(S.data && S.data.clusters, d.clusters);
     S.data = d; $("err").textContent = ""; showPlace();
+    if (S.noFit && S.noFit.ref === S.image && $("part").value === "custom") sayNoFit();
     renderHeld();
     if (V3.vecFill) vecFillsNow();  // the areas' colours as this conversion has them
     if (d.symmetry) S.symFix = d.symmetry.fix;  // one per region, as the server applied them
@@ -8198,7 +8216,7 @@ async function fitCompanions() {
   const asm = asmData();
   for (const [slot] of SLOTS) {
     const it = asmItem(asm[slot]), t = it && it.textures[0];
-    if (!t || !(t.unsettled || (t.auto && !S.parts.some((p) => p.design === it.design))) || ASM.tried.has(t.name)) continue;
+    if (!t || !toFit(t, it.design) || ASM.tried.has(t.name)) continue;
     ASM.tried.add(t.name);  // a design that cannot be fitted is not tried on every redraw
     try {
       const j = await fitJob("/api/autopart", { design: it.design, image: t.name }, `Fitting ${it.name || it.label} to its original geometry`);
@@ -12379,11 +12397,32 @@ async function pollInbox() {
 }
 // Open something there, downloading Part Studio first when it is not on this computer (the user is asked).
 // What to say about it, or null when the user said no.
+// Where is Part Studio? {result} when the user showed its folder (the part is opened), {download: true}, or null.
+function askPartStudio(path) {
+  return new Promise((done) => {
+    const d = $("psDlg"), end = (v) => { d.onclose = null; if (d.open) d.close(); done(v); };
+    $("psErr").textContent = "";
+    d.onclose = () => end(null);
+    $("psNo").onclick = () => end(null);
+    $("psGet").onclick = () => end({ download: true });
+    $("psFind").onclick = async () => {
+      $("psErr").textContent = "";
+      try {
+        const got = await api("/api/pick-folder", { title: "The folder LDraw Part Studio is in" });
+        if (got.error) throw new Error(`The folder window did not open (${got.error}).`);
+        if (got.path) end(await api("/api/partstudio/locate", { folder: got.path, path }));
+      } catch (e) { $("psErr").textContent = e.message; }
+    };
+    d.showModal();
+  });
+}
 async function toPartStudio(url, body) {
   const got = await api(url, body);
   let r = got.result;
   if (r === "missing") {
-    if (!confirm("LDraw Part Studio is not on this computer. Download it from GitHub (about 10 to 25 MB) and open the part in it?")) return null;
+    const how = await askPartStudio(got.path || body.path);
+    if (!how) return null;
+    if (how.result) return "Starting LDraw Part Studio…";
     const j = await runFetch({ path: got.path || body.path }, "LDraw Part Studio", "/api/partstudio/install", "Downloading",
                              "The latest release, checked against GitHub's checksum and kept in Tex2LDraw's settings folder.");
     if (j.failed) throw new Error(j.failed);

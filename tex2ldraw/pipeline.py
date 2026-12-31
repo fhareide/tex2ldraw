@@ -105,6 +105,9 @@ def prepare_surface(surface: Surface, w: int, h: int) -> tuple[Surface, tuple[in
     to UVs -0.039..1.039, so its opaque edges reach the part's sides); a
     transparent edge stays transparent, i.e. part colour.
     """
+    if not surface.cells:
+        raise ValueError("LEGO's mesh of this part has no area for this print, so it can't be placed on it. "
+                         "Change fit… lets you pick another mesh.")
     s = surface.scaled(w, h) if surface.tex_size != (w, h) else surface
     pad = s.padding()
     if any(pad):

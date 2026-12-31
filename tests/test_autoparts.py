@@ -352,3 +352,50 @@ def test_prints_fetches_the_mould_of_a_print_that_has_none_on_disk(settings, mon
     monkeypatch.setattr(autoparts, "obj_stems", lambda design: ["209999"])
     with pytest.raises(FileNotFoundError, match="Builder app has none of 209999"):
         app.api_autopart({"design": "11209999"})
+
+
+def test_a_print_of_another_shape_number_finds_the_mesh():
+    """#94: the set has a mesh of wing _02 only, the decoration prints for _01 as well."""
+    names = ["Shell", "Exp_ColorChange_1", "VME_11217441_02_2DP_Back_1", "VME_11217441_02_2DP_Front_1"]
+    faces = {"2dp_back": "1034670_0_VME_11217441_01_2DP_Back_1.png", "2dp_front": "1034670_1_VME_11217441_02_2DP_Front_1.png"}
+    assert autoparts.face_objects("11217441", faces, names) == (
+        ("2dp_back", "VME_11217441_02_2DP_Back_1"), ("2dp_front", "VME_11217441_02_2DP_Front_1"))
+    # no numbers, another design's: as before; and no such face: the whole part
+    assert autoparts.face_objects("11003626", {"Front": "1_0_VME_11003626_2DP_Front_1.png"},
+                                  ["Shell", "VME_11099999_2DP_Front_1"]) == (("Front", "VME_11099999_2DP_Front_1"),)
+    assert autoparts.face_objects("11003626", {"Left": "1_0_VME_11003626_2DP_Left_1.png"}, names)[0][1].startswith("Shell")
+
+
+def test_the_mirrored_wing_goes_on_the_foil_turned_over(settings, monkeypatch):
+    from PIL import Image, ImageDraw
+    # a triangle in the texture's left half on the front, its mirror image on the back
+    (settings / "dump" / "OBJ").mkdir(parents=True)
+    (settings / "dump" / "OBJ" / "77.obj").write_text(
+        "o VME_11000077_02_2DP_Front_1\nv 0 0 0\nv 0.01 0 0\nv 0 0.01 0\nvt 0 0\nvt 1 0\nvt 0 1\nf 1/1 2/2 3/3\n"
+        "o VME_11000077_02_2DP_Back_1\nvt 1 0\nvt 0 0\nvt 1 1\nf 1/4 3/6 2/5\n")
+    files = {}
+    for no, left in (("01", False), ("02", True)):
+        for face in ("Front", "Back"):
+            im = Image.new("RGBA", (64, 64))
+            on_left = left == (face == "Front")
+            ImageDraw.Draw(im).polygon([(0, 0), (0, 63), (63, 63)] if on_left else [(63, 0), (63, 63), (0, 63)], fill="red")
+            files[no, face] = str(settings / f"5_0_VME_11000077_{no}_2DP_{face}_1.png")
+            im.save(files[no, face])
+    monkeypatch.setattr(autoparts, "_texture_path", lambda n: str(settings / n))
+    spec = lego_parts.PartSpec("11000077", "t77", "77", "Foil", (("2dp_back", "VME_11000077_02_2DP_Back_1"),
+                                                                ("2dp_front", "VME_11000077_02_2DP_Front_1")), dump="77")
+    monkeypatch.setitem(lego_parts.BY_DESIGN, "11000077", spec)
+    prints = lambda no: {f"2dp_{f.lower()}": os.path.basename(files[no, f]) for f in ("Front", "Back")}  # noqa: E731
+    assert autoparts.variant_faces("11000077", prints("02")) == {"2dp_front": "2dp_front", "2dp_back": "2dp_back"}
+    assert autoparts.variant_faces("11000077", prints("01")) == {"2dp_front": "2dp_back", "2dp_back": "2dp_front"}
+
+
+def test_a_part_fetched_on_its_own_finds_its_mesh(settings, monkeypatch):
+    """#93: 7101's print is named 11218411, which only the part index says when no set was opened."""
+    from tex2ldraw import builder_app
+    monkeypatch.setattr(builder_app, "texture_designs", lambda: {"11000001": ["5"]})
+    monkeypatch.setattr(builder_app, "design_moulds", lambda: {"11218411": ["7101"], "11000001": ["6", "5"]})
+    assert "7101" in autoparts.obj_stems("11218411") and "7101" in autoparts.ObjLookup().stems("11218411")
+    assert autoparts.obj_stems("11000001")[-2:] == ["5", "6"]  # the fetched sets first
+    _obj(settings / "dump", "7101")
+    assert autoparts.obj_stem("11218411") == "7101"

@@ -592,7 +592,20 @@ def pose(placement: dict, fit: HostFit) -> tuple[np.ndarray, np.ndarray]:
     if placement.get("flat") and fit.part and placement.get("mesh"):
         v = _mesh(placement["mesh"])[0] @ AXES * LDU_PER_LDD
         M, c = _seated(fit.part, M.tobytes(), c.tobytes(), np.ascontiguousarray(v[:, [0, 2]]).tobytes())
-    return M, c
+    return _tidy(M, c)
+
+
+TIDY = 0.005  # LDU: a sticker this near a quarter of an LDU is meant to be on it
+
+
+def _tidy(M: np.ndarray, c: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(M, c) without the noise of LEGO's meshes, which more decimals write out: 0.00025 0 0.00038
+    for a sticker in the middle of its tile (#104). A sticker on a slant keeps its place."""
+    near = np.round(M)
+    if np.abs(M - near).max() > 1e-4:
+        return M, c
+    q = np.round(c * 4) / 4
+    return near + 0.0, np.where(np.abs(c - q) <= TIDY, q, c) + 0.0
 
 
 SEAT_ANGLE = 4.0  # degrees: a flat sticker is turned this far at most to lie on the LDraw part's face
@@ -1513,6 +1526,18 @@ def _ref_lines(path: str) -> list[str] | None:
         return None
 
 
+def _same_ref(a: str, b: str) -> bool:
+    """Whether two type 1 lines place the same file in the same place, but for noise and decimals."""
+    a, b = a.split(None, 14), b.split(None, 14)
+    if len(a) != 15 or len(b) != 15 or a[:2] != b[:2] or a[14].lower() != b[14].lower():
+        return False
+    try:
+        d = np.abs(np.array(a[2:14], float) - np.array(b[2:14], float))
+    except ValueError:
+        return False
+    return bool(d[:3].max() <= 2 * TIDY and d[3:].max() <= 1e-3)
+
+
 def shortcut_name(sc: dict, out_dir: str, taken: set[str] = frozenset()) -> str:
     """<part>dNN.dat: the same shortcut saved before keeps its number; numbers the LDraw
     library, another file in out_dir or taken (names handed out already) have are skipped."""
@@ -1524,7 +1549,7 @@ def shortcut_name(sc: dict, out_dir: str, taken: set[str] = frozenset()) -> str:
             continue
         have = _ref_lines(os.path.join(out_dir, name))
         if have is not None:
-            if have == want:
+            if len(have) == len(want) and all(map(_same_ref, have, want)):
                 return name
             continue
         if not find_file(name):

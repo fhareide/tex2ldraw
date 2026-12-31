@@ -82,9 +82,9 @@ def imported_dir() -> str:
 
 def obj_stems(design: str) -> list[str]:
     """OBJ file stems a texture design ID may have: its number, its item numbers, then the
-    moulds the Builder app's set models print it on. An LDD design (19...) has its own stem."""
-    from .builder_app import texture_designs
-    return _stems(design, items(), texture_designs())
+    moulds the Builder app's sets have it printed on. An LDD design (19...) has its own stem."""
+    from .builder_app import printed_on
+    return _stems(design, items(), printed_on())
 
 
 def _stems(design: str, known: dict, printed: dict) -> list[str]:
@@ -123,9 +123,9 @@ class ObjLookup:
     Make one per request, so an OBJ fetched since counts at the next."""
 
     def __init__(self):
-        from .builder_app import texture_designs
+        from .builder_app import printed_on
         from .geomdump import obj_roots
-        self._items, self._printed = items(), texture_designs()
+        self._items, self._printed = items(), printed_on()
         self._have: set[str] = set()  # normcased, as obj_path's isfile matches them
         for _, r in obj_roots(config.geomdump_dir()):
             try:
@@ -303,6 +303,58 @@ def set_override(design: str, ldraw: str | None = None, stem: str | None = None,
     return ensure(design, _FACES.get(design, {}))
 
 
+# A design in several shapes numbers them: VME_11217441_02_2DP_Front_1. A decoration has a print for each,
+# also those no set model has a mesh of (#94).
+_VARIANT = re.compile(r"(?<=^VME_)\d+_(?:\d\d_)?")
+
+
+def variant_faces(design: str, prints: dict[str, str]) -> dict[str, str]:
+    """{face of the print: face of the part it goes on} for one shape's prints {face: texture file}.
+    The same, but for a print of another shape than the part's mesh: a foil's left and right wing are one
+    outline turned over, so the front of the one is on the back of the other. By which way round the
+    prints' outlines fit the mesh's better."""
+    spec = lego_parts.BY_DESIGN.get(design)
+    same = {f: f for f in prints}
+    objs = dict(spec.faces) if spec else {}
+    pair = [f for f in objs if re.search(r"front|back", f, re.I)]
+    if len(pair) != 2 or not any(_variant_no(objs[f]) for f in pair):
+        return same
+    mine = {f: prints[f] for f in pair if f in prints}
+    if not mine or all(_variant_no(t) in ("", _variant_no(objs[f])) for f, t in mine.items()):
+        return same
+    from .geomdump import obj_path
+    path, files = obj_path(spec.dump, config.geomdump_dir()), {f: _texture_path(t) for f, t in mine.items()}
+    if not path or not all(files.values()):
+        return same
+    other = {pair[0]: pair[1], pair[1]: pair[0]}
+    fit = lambda to: min(_outline_match(p, path, objs[to(f)], os.path.getmtime(path)) for f, p in files.items())  # noqa: E731
+    if fit(lambda f: other[f]) > fit(lambda f: f) + 0.1:
+        return {**same, **{f: other[f] for f in mine}}
+    return same
+
+
+def _variant_no(name: str) -> str:
+    m = re.search(r"VME_\d+_(\d\d)_", name, re.I)
+    return m.group(1) if m else ""
+
+
+@lru_cache(maxsize=256)
+def _outline_match(image: str, path: str, obj: str, _mtime: float, size: int = 256) -> float:
+    """How well a print's opaque pixels and an OBJ object's texture area cover each other (0 to 1)."""
+    from PIL import Image, ImageDraw
+    from .geomdump import load_obj
+    m = load_obj(path).get(obj)
+    if m is None or m.uvs is None:
+        return 0.0
+    alpha = np.asarray(Image.open(image).convert("RGBA").resize((size, size)))[..., 3] > 127
+    mask = Image.new("L", (size, size), 0)
+    draw = ImageDraw.Draw(mask)
+    for tri in m.uvs:
+        draw.polygon([(u * size, (1 - v) * size) for u, v in tri], fill=1)
+    area = np.asarray(mask, bool)
+    return float((area & alpha).sum() / max(1, (area | alpha).sum()))
+
+
 def face_objects(design: str, faces: dict[str, str], names: list[str]) -> tuple:
     """((face, OBJ object), ...) for the texture faces {face: example texture file}."""
     out = []
@@ -311,7 +363,8 @@ def face_objects(design: str, faces: dict[str, str], names: list[str]) -> tuple:
         obj = m.group(1) if m else None
         if obj not in names and obj:  # the OBJ's objects may carry another design number (item OBJs)
             tail = "_" + obj.split("_", 2)[-1]
-            obj = next((n for n in names if n.startswith("VME_") and n.endswith(tail)), None)
+            obj = next((n for n in names if n.startswith("VME_") and n.endswith(tail)), None) or next(
+                (n for n in names if _VARIANT.sub("", n) == _VARIANT.sub("", m.group(1))), None)  # or another variant
         if obj not in names:  # a whole-part print: laid out over all of the plain objects' UVs
             obj = "+".join(plain_objects(names)) or (names[0] if names else None)
         if obj:

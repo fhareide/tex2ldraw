@@ -737,3 +737,23 @@ def test_own_sticker_says_when_the_cut_colour_is_not_there(tmp_path):
         stickers.own_surface(path, stickers.OwnSticker(outline="color", color="#00ff00", tolerance=10))
     o = stickers.OwnSticker.from_dict({"outline": "color", "thickness": 0.4, "margin": "x", "dpi": 0})
     assert o.thickness == 0.5 and o.margin == 1.0 and o.dpi == 1.0
+
+
+def test_a_shortcut_has_no_noise_in_it(tmp_path):
+    """#104: with more decimals a sticker in the middle of its tile was at 0.00025 0 0.00038."""
+    M, c = stickers._tidy(np.diag([-1.0, 1, -1]) + 2e-6, np.array([0.00025, -1e-9, 0.00038]))
+    assert stickers.ref_line(M, c, "a.dat") == "1 16 0 0 0 -1 0 0 0 1 0 0 0 -1 a.dat"
+    assert stickers._tidy(np.eye(3), np.array([4.123, 0, -10.252]))[1].tolist() == [4.123, 0, -10.25]
+    s, co = np.sin(0.3), np.cos(0.3)  # on a slope: left where it is
+    M, c = np.array([[1, 0, 0], [0, co, s], [0, -s, co]]), np.array([0.00025, 3.0001, 0])
+    assert stickers._tidy(M, c)[1] is c
+
+
+def test_a_shortcut_saved_with_the_noise_keeps_its_number(tmp_path, monkeypatch):
+    monkeypatch.setattr("tex2ldraw.ldraw_lib.find_file", lambda name: None)
+    host = "1 16 0 0 0 1 0 0 0 1 0 0 0 1 87079.dat"
+    (tmp_path / "87079d01.dat").write_text(f"0 x\n{host}\n1 16 -0.00025 0 0.00038 -1 0 0 0 1 0 0 0 -1 a.dat\n")
+    sc = lambda z, n="a.dat": {"part": "87079", "lines": [host, f"1 16 0 0 {z} -1 0 0 0 1 0 0 0 -1 {n}"]}  # noqa: E731
+    assert stickers.shortcut_name(sc(0), str(tmp_path)) == "87079d01.dat"
+    assert stickers.shortcut_name(sc(5), str(tmp_path)) == "87079d02.dat"
+    assert stickers.shortcut_name(sc(0, "b.dat"), str(tmp_path)) == "87079d02.dat"

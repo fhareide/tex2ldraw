@@ -1004,6 +1004,17 @@ def design_moulds() -> dict[str, list[str]]:
     return _design_moulds(_index_stamp())
 
 
+def printed_on() -> dict[str, list[str]]:
+    """Texture design ID -> the moulds it is printed on: by the set models fetched so far, then by
+    the part index. A part fetched on its own brings no set model, and without the index its
+    print would not find the mould fetched with it (#93)."""
+    return _printed_on(texture_designs(), design_moulds())
+
+
+def _printed_on(models: dict[str, list[str]], index: dict[str, list[str]]) -> dict[str, list[str]]:
+    return {**index, **{d: list(dict.fromkeys(m + index.get(d, []))) for d, m in models.items()}}
+
+
 @lru_cache(maxsize=2)
 def _design_moulds(stamp: tuple) -> dict[str, list[str]]:
     count: dict[str, dict[str, int]] = {}

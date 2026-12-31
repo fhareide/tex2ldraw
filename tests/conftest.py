@@ -7,6 +7,8 @@ import pytest
 
 # no test reads or moves the parts in this computer's own Documents folder
 os.environ["TEX2LDRAW_WORK"] = os.path.join(tempfile.gettempdir(), "tex2ldraw-tests-work")
+# ... or writes this computer's own settings: a thread that outlived its test once saved the test's folders there
+os.environ["TEX2LDRAW_CONFIG"] = os.path.join(tempfile.mkdtemp(prefix="tex2ldraw-tests-"), "settings.json")
 
 from tex2ldraw import config, lego_program, rebrickable
 

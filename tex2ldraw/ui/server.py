@@ -401,7 +401,10 @@ class App:
         if design not in CURVED_PARTS and not autoparts.ensure(design, self._faces.get(design, {})):
             raise FileNotFoundError(f"no original geom OBJ for design {design}")
         made = self._ensure_base(design)
+        m = NAME_RE.match(image)
+        face = m.group(4).capitalize() if m else None
         return {"part": self._part_entry(design), "partners": self._partners(image, design),
+                "face": self._on_faces(image, design).get(face, face) if m else None,
                 "design": design, "base_made": made}
 
     def _settle(self, image: str, design: str) -> str:
@@ -658,9 +661,19 @@ class App:
         m = NAME_RE.match(f)
         if not m or design not in CURVED_PARTS:
             return {}
-        g = m.group(3)
-        return {face: self._by_key[(m.group(1), m.group(2), g, face)]
-                for face in CURVED_PARTS[design][1] if (m.group(1), m.group(2), g, face) in self._by_key}
+        on, prints = self._on_faces(f, design), self._face_prints(f, design)
+        return {on[face]: t for face, t in prints.items()}
+
+    def _face_prints(self, f: str, design: str) -> dict:
+        """{face: texture} of the faces of its part that f's decoration prints."""
+        m = NAME_RE.match(f)
+        key = (m.group(1), m.group(2), m.group(3))
+        return {face: self._by_key[(*key, face)] for face in CURVED_PARTS[design][1] if (*key, face) in self._by_key}
+
+    def _on_faces(self, f: str, design: str) -> dict:
+        """The part's face each face of f's print goes on (autoparts.variant_faces)."""
+        from .. import autoparts
+        return autoparts.variant_faces(design, self._face_prints(f, design)) if design in CURVED_PARTS else {}
 
     def api_custom_inspect(self, body):
         """The objects in an OBJ the user picked, to choose which carry the print."""
@@ -843,7 +856,7 @@ class App:
             if ldraw is not None:
                 item["ldraw"] = ldraw
         if m and (design in CURVED_PARTS or auto):
-            item["face"] = m.group(4).capitalize()
+            item["face"] = self._on_faces(f, design).get(m.group(4).capitalize(), m.group(4).capitalize())
             # every printed face of the same decoration, to build the whole part
             item["partners"] = self._partners(f, design)
         return item
@@ -3434,6 +3447,8 @@ class App:
         return {"ok": True}
 
     def take_inbox(self) -> dict:
+        from .. import partstudio
+        partstudio.note_running()  # the page asks here all the time: where Part Studio is, for when it isn't running
         with self._lock:
             items, self.inbox = self.inbox, []
         return {"items": items}
@@ -3455,6 +3470,14 @@ class App:
         from .. import handover, partstudio
         path = handover.mould_obj(str(body.get("stem") or ""), str(body.get("name") or ""))
         return {"result": partstudio.open_parts([path]), "path": path}
+
+    @staticmethod
+    def api_partstudio_locate(body):
+        """Use the Part Studio in the folder the user picked ({folder}), and open the part in it ({path})."""
+        from .. import partstudio
+        partstudio.locate(str(body.get("folder") or ""))
+        path = os.path.abspath(str(body.get("path") or ""))
+        return {"result": partstudio.open_parts([path]) if os.path.isfile(path) else "started"}
 
     def api_partstudio_install(self, body):
         """Download LDraw Part Studio (partstudio.install) and open the part in it. In the
@@ -3707,8 +3730,10 @@ class App:
                 fm = NAME_RE.match(f)
                 if fm and fm.group(1) == deco and fm.group(2) == idx and fm.group(3) == m.group(3):
                     faces[f[len(f"{deco}_{idx}_"):-4].lower()] = f
+                    mine = fm.group(4).capitalize()
+                    mine = self._on_faces(f, spec.design).get(mine, mine) if spec else mine
                     for face, obj in (spec.faces if spec else ()):
-                        if face.lower() == fm.group(4).lower():
+                        if face.lower() == mine.lower():
                             for k in obj.split("+"):
                                 faces.setdefault(geomdump.object_name(k).lower(), f)
                                 second |= {geomdump.object_name(k).lower()} if k.endswith(geomdump.UV1) else set()
@@ -3883,6 +3908,7 @@ def make_handler(app: App):
                      "/api/partstudio/open": app.api_partstudio_open,
                      "/api/partstudio/mould": app.api_partstudio_mould,
                      "/api/partstudio/install": app.api_partstudio_install,
+                     "/api/partstudio/locate": app.api_partstudio_locate,
                      "/api/builder/open": app.api_builder_open,
                      "/api/nearest": app.api_nearest,
                      "/api/photo/straighten": app.api_photo_straighten, "/api/photo/fit": app.api_photo_fit, "/api/photo/head": app.api_photo_head, "/api/photo/page": app.api_photo_page, "/api/photo/unroll": app.api_photo_unroll, "/api/photo/show": app.api_photo_show, "/api/photo/part": app.api_photo_part, "/api/photo/link": app.api_photo_link, "/api/photo/picture": app.api_photo_picture, "/api/photo/copy": app.api_photo_copy, "/api/photo/key": app.api_photo_key, "/api/photo/key-page": app.api_photo_key_page, "/api/photo/ai": app.api_photo_ai, "/api/photo/colours": app.api_photo_colours,
