@@ -2,7 +2,7 @@
 goes on the head as LEGO's textures do.
 
 The head is round, so its outline in the photo tells where the camera was, all but how far the head is turned
-(`find`). The turn comes from the face, which is mostly the same left and right (`guess_turn`), and the user
+(`find`). The outline says little about the tilt, so the eyes put that right (`level`). The turn comes from the face, which is mostly the same left and right (`guess_turn`), and the user
 corrects it. With the camera known, each pixel of the texture is looked up in the photo where its spot on the
 head shows (`unroll`). One photo shows at most half of the head and rarely all of its front, so several can be
 joined (`match`, `join`).
@@ -194,6 +194,37 @@ def _alike(a, b, ka, kb) -> float:
     x, y = a[k], b[k]
     all_ = np.sqrt((a[ka] ** 2).sum() * (b[kb] ** 2).sum())   # print outside the shared part counts against it
     return float((x * y).sum() / max(1e-6, np.sqrt((x * x).sum() * (y * y).sum()) * 0.5 + 0.5 * all_))
+
+
+EYES = 11.3   # y of the eyes' lower edge, LDU: 57 of LDraw's printed heads have it here, give or take 0.4
+
+
+def _eyes(rgb: np.ndarray, pose: dict) -> float | None:
+    """y (LDU) of the lower edge of the eyes, were the photo taken from this pose: two dark blobs of an eye's size,
+    side by side as far apart as eyes are. The lower edge, as the upper one often runs into a brow."""
+    k, m = 8, surfaces.LEGO_HEAD   # px per LDU
+    u, v = np.meshgrid(m.cu + DEGREE * np.arange(-80, 80, np.degrees(1 / (k * surfaces.HEAD_R))), m.cv + m.sv * np.arange(4, 17, 1 / k))
+    img, square = _look(rgb, {**pose, "turn": 0.0}, u, v)
+    light, seen = _lab(img)[..., 0], square > SQUARE
+    if not seen.any():
+        return None
+    dark = ((light < 0.5 * np.percentile(light[seen], 70)) & seen).astype(np.uint8)
+    dark = cv2.morphologyEx(dark, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k + 1, k + 1)))   # thin lines go
+    _, _, stats, middle = cv2.connectedComponentsWithStats(dark)
+    spots = [(x / k, (top + h) / k, size / k ** 2, size / (w * h))
+             for (_, top, w, h, size), (x, _) in zip(stats[1:], middle[1:]) if 2.5 < size / k ** 2 < 16]
+    pairs = [(min(f1, f2) * min(s1, s2) ** 0.5, 4 + (y1 + y2) / 2) for i, (x1, y1, s1, f1) in enumerate(spots) for x2, y2, s2, f2 in spots[:i]
+             if 5.5 < abs(x1 - x2) < 10.5 and abs(y1 - y2) < 0.8 and 0.5 < s1 / s2 < 2]
+    return max(pairs)[1] if pairs else None
+
+
+def level(rgb: np.ndarray, pose: dict) -> dict:
+    """The pose with its tilt put right by the eyes. The outline hardly changes with the tilt, but how high the print
+    lands on the head does, and nearly all minifigs have their eyes at the same height. Without a pair of eyes that
+    some tilt puts there, the pose is left as it is."""
+    tilts = np.arange(max(-10, pose["tilt"] - 40), min(40, pose["tilt"] + 40) + 0.1, 2.5)
+    off, tilt = min((abs((_eyes(rgb, {**pose, "tilt": float(t)}) or 99) - EYES), float(t)) for t in tilts)
+    return {**pose, "tilt": tilt} if off < 1 else pose
 
 
 def guess_turn(rgb: np.ndarray, pose: dict) -> float:

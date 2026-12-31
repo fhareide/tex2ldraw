@@ -74,6 +74,15 @@ def test_a_soft_noisy_print_takes_only_the_colours_pointed_at():
     assert np.abs(out[printed][:, :3].astype(int) - want[printed]).max(-1).__lt__(40).mean() > 0.97
 
 
+def test_a_shadow_on_one_side_is_not_another_colour():
+    flat = _print()
+    cv2.rectangle(flat, (180, 330), (260, 380), (75, 75, 80), -1)   # grey, like tan in shadow
+    shot = (flat * np.linspace(0.3, 1.1, 400)[None, :, None]).clip(0, 255).astype(np.uint8)
+    out = photo.flatten(shot, [(0.5, 0.5), (0.5, 0.275), (0.19, 0.14), (0.55, 0.89)])   # tan, black, red, grey
+    tan = (flat == (215, 190, 130)).all(-1)
+    assert (out[tan] == out[200, 200]).all(-1).mean() > 0.98
+
+
 def test_a_cleaned_picture_must_have_the_parts_shape():
     assert photo.fit(np.zeros((1024, 1024, 3), np.uint8), 2, 2).shape == (1024, 1024, 3)
     assert photo.fit(np.zeros((768, 1408, 3), np.uint8), 4, 2).shape[:2] == (704, 1408)
