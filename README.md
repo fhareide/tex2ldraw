@@ -200,8 +200,8 @@ dependencies (a minute or two), then opens the UI in your browser. Later
 starts take a few seconds. After updating the code, run `run.bat --update`
 once to refresh the dependencies.
 
-On first start the **Settings** dialog (also the ⚙ button above the texture
-list) asks for:
+On first start the **Settings** dialog (later the ⚙ button at the top, or on a Mac
+**Settings…** in the Tex2LDraw menu) asks for:
 
 - **LDraw library**: the folder holding `LDConfig.ldr` and `parts`, or
   `complete.zip` as downloaded from library.ldraw.org (**Zip…** picks it).

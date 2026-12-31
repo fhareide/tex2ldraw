@@ -110,3 +110,23 @@ def test_nothing_in_a_group_is_hidden_away():
     rows = {"primSeg": "primSegRow"}
     assert [i for i in locked if i != "vecReset" and f'"^{i}"' not in outline and f'"{rows.get(i)}"' not in outline] == []
     assert "More settings" not in page
+
+
+def test_the_new_layout_is_on_unless_the_old_one_was_chosen():
+    """Saving any setting used to store "off", also for those who had never tried the new layout."""
+    import json
+    import shutil
+    import subprocess
+
+    import pytest
+    if not shutil.which("node"):
+        pytest.skip("needs node")
+    with open(PAGE, encoding="utf-8") as f:
+        page = f.read()
+    fn = page[page.index("function nlWanted("):]
+    fn = fn[:fn.index("\n}\n") + 2]
+    off, on, used = {"newLayout": "off"}, {"newLayout": "on"}, {"nl.views": "{}"}
+    cases = [{}, off, {**on, **used}, {**off, **used}, {**off, **used, "layout": "new"}, {"layout": "old"}, {**on, "layout": "old"}]
+    run = f"{fn}; console.log(JSON.stringify({json.dumps(cases)}.map((c) => nlWanted((k) => c[k.replace('tex2ldraw.', '')] || null))))"
+    out = subprocess.run(["node", "-e", run], capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == [True, True, True, False, True, False, False]

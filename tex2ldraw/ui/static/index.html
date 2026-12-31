@@ -32,6 +32,9 @@ body { background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, "Seg
 #reportBtn { margin-left: auto; }
 /* the mode switch in the middle of the bar, whatever is beside it: it stays put from mode to mode */
 #topbar { position: relative; }
+/* On a Mac in full screen: the window's own buttons at the left, below the menu bar where that covers the window (mac_menu.py) */
+body.macmenu #settingsBtn { display: none; }  /* in the menu bar there, under Tex2LDraw */
+body.macfull #topbar { box-sizing: border-box; height: calc(42px + var(--macbar, 0px)); padding: var(--macbar, 0px) 10px 0 94px; }
 #modeSeg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
 #appVersion { font-size: 11px; color: var(--muted); white-space: nowrap; }
 #updBtn { border-color: var(--accent, #4a8cff); color: var(--accent, #4a8cff); font-weight: 600; }
@@ -741,7 +744,7 @@ body.review #views, body.review #textView { display: none !important; }
 #revRight .rpick input { width: 100%; box-sizing: border-box; }
 #revRight .rpick label { font-size: 12px; }
 
-/* The new layout (a preview, chosen in Settings; see NL in the script): body.nl, in Prints only. The list of sets and parts
+/* The new layout (the old one can be chosen in Settings, for now; see NL in the script): body.nl, in Prints only. The list of sets and parts
    and the print's settings fold away. body.wide: there is room for the list beside the picture; else it opens over it. */
 .nl-side, #nlName { display: none; }
 body.nl { --list: 0px; --set: 340px; grid-template-columns: var(--list) minmax(0, 1fr) var(--set); }
@@ -1428,10 +1431,10 @@ body.nl #vecBar.pick { max-height: 32px; overflow: hidden; align-content: flex-s
         <div class="row2"><label class="row" title="When the app starts, check for a newer version and tell you when there is one"><input id="setAutoUpd" type="checkbox"> Check for updates when the app starts</label>
           <button type="button" id="updCheck">Check now</button></div>
         <div class="st" id="stUpd"></div></div>
-      <div class="fld"><b>New layout</b> <span class="muted">(preview)</span>
-        <label class="row"><input id="setLayout" type="checkbox"> Try the new layout in Prints</label>
-        <label class="row"><input id="setHand" type="checkbox"> Tell me before an edit by hand locks the settings (new layout)</label>
-        <div class="hint">Your sets and parts and the print's settings can be hidden with the buttons at each end of the top bar, so the picture gets more room. The settings are in six groups with help beside each, and the Parts tab gives way to LDraw Part Studio. Nothing you have made changes, and you can turn it off here again.</div></div>
+      <div class="fld"><b>Layout</b>
+        <label class="row"><input id="setHand" type="checkbox"> Tell me before an edit by hand locks the settings</label>
+        <label class="row"><input id="setLayout" type="checkbox"> Use the old layout in Prints</label>
+        <div class="hint"><b>The old layout will be discontinued soon.</b> If something in the new one keeps you from using it, tell us with Report a problem. Your work is the same in both.</div></div>
       <div class="hint" id="setPath" title="Right-click to copy the path or show the file"></div>
       <div id="setCtx" class="menu"></div>
     </div>
@@ -1795,7 +1798,7 @@ const store = (() => {
 })();
 const $ = (id) => document.getElementById(id);
 
-/* The new layout, a preview beside the one everybody has. Both are the same controls: body.nl only places them
+/* The new layout, and the old one for those who choose it in Settings (to be removed). Both are the same controls: body.nl only places them
    otherwise. The list of sets and parts is beside the picture where the window is wide, and open there unless folded;
    in a narrower one it opens over the picture, and closes when a part is picked. */
 const NL = { on: false, dock: true, over: false, fold: false, homes: null, group: null, part: false, sec: null, at: null, tips: null, noHand: false, fix: null, fixMore: null, pins: [], views: {}, left: {}, start: {}, balls: null, dark: matchMedia("(prefers-color-scheme: dark)"), wide: matchMedia("(min-width: 1400px)") };
@@ -2184,12 +2187,14 @@ function nlShow() {
   $("nlFold").title = `${NL.fold ? "Show" : "Hide"} the print's settings`;
 }
 function nlSet(on) {
+  if (on === NL.on) return;
+  try { store.setItem("tex2ldraw.layout", on ? "new" : "old"); } catch (e) {}
   const edit = S.view === "3d" && o3Wanted();
   if (edit && !on) { V3.outl = $("outl3d").checked = true; saveV3(); }
   nlTurn(on);
   if (edit) $("viewSeg").querySelector(on ? '[data-v="edit3d"]' : '[data-v="3d"]').click(); else if (S.view === "3d") o3Turned();
 }
-function nlTurn(on) { NL.on = on; if (on) setMode("prints"); NL.over = on && !S.image; nlKeep("newLayout", on); nlShow(); nlTitle(); lockTracing(); if (show3d()) { renderTreeBox(); o3Caption(); } }
+function nlTurn(on) { NL.on = on; if (on) setMode("prints"); NL.over = on && !S.image; nlShow(); nlTitle(); lockTracing(); if (show3d()) { renderTreeBox(); o3Caption(); } }
 // Open or close the list: in a wide window that is remembered
 function nlList(open) {
   if (NL.wide.matches) { NL.dock = open; nlKeep("listDock", open); } else NL.over = open;
@@ -2200,8 +2205,15 @@ function nlTitle() {
   const it = P.data && P.data.items.find((x) => x.key === S.pkey);
   $("nlName").textContent = $("nlName").title = it ? itName(it) : "";
 }
+// The new layout, unless the old one is chosen. While the new one was a preview, saving any setting stored "off" also for
+// those who had never tried it: that counts only with something kept from using the new one.
+function nlWanted(get) {
+  const chosen = get("tex2ldraw.layout");
+  if (chosen) return chosen !== "old";
+  return !(get("tex2ldraw.newLayout") === "off" && ["views", "left", "pins"].some((k) => get("tex2ldraw.nl." + k)));
+}
 try {
-  NL.on = store.getItem("tex2ldraw.newLayout") === "on"; NL.noHand = store.getItem("tex2ldraw.handNote") === "off"; NL.dock = store.getItem("tex2ldraw.listDock") !== "off"; NL.fold = store.getItem("tex2ldraw.setFold") === "on"; NL.part = store.getItem("tex2ldraw.partBox") === "on";
+  NL.on = nlWanted((k) => store.getItem(k)); NL.noHand = store.getItem("tex2ldraw.handNote") === "off"; NL.dock = store.getItem("tex2ldraw.listDock") !== "off"; NL.fold = store.getItem("tex2ldraw.setFold") === "on"; NL.part = store.getItem("tex2ldraw.partBox") === "on";
   const kept = (k, none) => JSON.parse(store.getItem("tex2ldraw.nl." + k) || "null") || none;
   NL.pins = kept("pins", []); NL.views = kept("views", {}); NL.left = kept("left", {});
 } catch (e) {}
@@ -10043,7 +10055,7 @@ async function openSettings(msg) {
   for (const [id, k] of Object.entries(SET)) $(id).value = j.settings[k] || "";
   showChecks(j); $("setMsg").textContent = msg || "";
   $("setAutoUpd").checked = j.settings.auto_update === "on";
-  $("setLayout").checked = NL.on; $("setHand").checked = !NL.noHand;
+  $("setLayout").checked = !NL.on; $("setHand").checked = !NL.noHand;
   $("setOutProj").style.display = P.data && P.data.kind !== "singles" ? "" : "none";
   $("setOutProj").textContent = P.data ? `Open project ${P.data.name}: its parts go to ${P.data.parts_dir}` : "";
   refreshRb().catch(() => {});
@@ -10217,7 +10229,7 @@ $("setSave").onclick = async () => {
   try {
     const j = await api("/api/settings", { settings });
     showChecks(j);
-    nlSet($("setLayout").checked); handNote($("setHand").checked);
+    nlSet(!$("setLayout").checked); handNote($("setHand").checked);
     if (!j.check.ldraw_ok) { $("setMsg").textContent = "Saved, but the LDraw folder or zip is not a library yet."; return; }
     $("settings").close();
     if ($("outDir").disabled) S.outDirUser = j.settings.out_dir || "out";  // a project part keeps its folder
@@ -12500,6 +12512,74 @@ function partStudioButton(box, path) {
   };
   box.append(document.createElement("br"), b, msg);
 }
+/* ---------- the Mac's own menu bar (mac_menu.py) ---------- */
+// What is in the menus now, and what each entry does: the page's own buttons, so both always do the same.
+const MAC_DO = {
+  settings: () => openSettings(), report: () => $("reportBtn").click(), keys: () => openKeys(),
+  update: async () => {
+    try { const j = await checkUpdate(true); if (j.newer) openUpdate(j); else alert(updateStatus(j)[1]); }
+    catch (e) { alert(`Could not look for updates: ${e.message}`); }
+  },
+  addPart: () => openAdd("parts"), addSet: () => openAdd("sets"), save: () => $("save").click(),
+  undo: () => macUndo(false), redo: () => macUndo(true),
+  home: () => { setMode("prints"); goHome(); nlList(true); }, library: () => { setMode("prints"); setTab("library"); nlList(true); },
+};
+const macTyping = () => { const e = document.activeElement; return !!e && (e.isContentEditable || e.matches("textarea, input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=file])")); };
+function macUndo(redo) {
+  if (macTyping()) document.execCommand(redo ? "redo" : "undo");
+  else if (PLAIN.on) { if (!redo) plainUndo(); }
+  else KEY_RUN[redo ? "redo" : "undo"]();
+}
+function macMenus() {
+  const busy = !!document.querySelector("dialog[open]"), prints = !PLAIN.on && !REV.on, open = prints && !!S.image, h = vecHist(), typing = macTyping();
+  const line = { line: true }, shown = (b) => b.style.display !== "none" && getComputedStyle(b).display !== "none";
+  const item = (id, title, key = "", off = false, more = {}) => ({ id, title, key, off: busy || off, ...more });
+  const pick = (sel, kind) => [...document.querySelectorAll(sel)].filter(shown).map((b) => {
+    const v = b.dataset[kind], on = kind !== "c" && b.classList.contains("on");
+    return item(`${kind}:${v}`, b.textContent.trim(), "", (kind === "v" && !open) || b.disabled, { on });
+  });
+  const own = (id, title, key = "") => ({ id, title, key });  // the system's, also in a dialog's text fields
+  const undo = typing || (PLAIN.on ? plainEdits().length : open && h.undo.length), redo = typing || (!PLAIN.on && open && h.redo.length);
+  return [
+    ["app", [line, item("settings", "Settings…", "cmd+,"), item("update", "Check for Updates…")]],
+    ["File", [item("addPart", "Add Part…", "", !prints), item("addSet", "Add Set…", "", !prints), line,
+      item("save", "Save", "cmd+s", !open || $("save").disabled), line, own("close", "Close Window", "cmd+w")]],
+    ["Edit", [{ ...item("undo", "Undo", "cmd+z", !undo), off: busy ? !typing : !undo }, { ...item("redo", "Redo", "cmd+shift+z", !redo), off: busy ? !typing : !redo }, line,
+      own("cut", "Cut", "cmd+x"), own("copy", "Copy", "cmd+c"), own("paste", "Paste", "cmd+v"), own("selectAll", "Select All", "cmd+a")]],
+    ["View", [...pick("#modeSeg button", "mode"), line, item("home", "Home"), item("library", "All Textures"), line,
+      ...(prints ? [...pick("#viewSeg button", "v"), line] : []),
+      ...(prints && show3d() && open ? [{ title: "Turn the Part To" }, ...pick("#camSeg button", "c"), line] : []),
+      own("fullScreen", "Enter Full Screen", "ctrl+cmd+f")]],
+    ["Window", [own("minimize", "Minimize", "cmd+m"), own("zoom", "Zoom")]],
+    ["Help", [item("keys", "Keyboard Shortcuts…"), item("report", "Report a Problem…")]],
+  ];
+}
+function macPick(id) {
+  if (document.querySelector("dialog[open]") && !(macTyping() && ["undo", "redo"].includes(id))) return;
+  if (MAC_DO[id]) return void MAC_DO[id]();
+  const [kind, v] = id.split(":"), seg = { mode: "#modeSeg", v: "#viewSeg", c: "#camSeg" }[kind];
+  const b = seg && document.querySelector(`${seg} [data-${kind}="${v}"]`);
+  if (!b) return;
+  if (kind === "v") nlViewPicked(v);
+  b.click();
+}
+// Full screen with the menu bar there (mac_menu.py): room for the window's buttons in the top row, and below the bar.
+function macFull(on, over) {
+  document.body.classList.toggle("macfull", on);
+  document.body.style.setProperty("--macbar", over + "px");
+}
+let macSent = "";
+function macTell() {
+  let now; try { now = macMenus(); } catch (e) { return; }  // the page is still starting
+  const text = JSON.stringify(now);
+  if (text !== macSent) { macSent = text; window.pywebview.api.menus(now); }
+}
+addEventListener("pywebviewready", () => {
+  if (!window.pywebview.api || !window.pywebview.api.menus) return;  // Windows, Linux: the window has no menus
+  document.body.classList.add("macmenu");
+  macTell(); setInterval(macTell, 300);
+});
+
 boot();
 </script>
 </body>

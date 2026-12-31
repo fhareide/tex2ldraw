@@ -4,6 +4,12 @@ Each release's section is its release note: the release workflow puts the sectio
 for the version in `pyproject.toml` on the Releases page, and stops when there is none. Write it for the people
 downloading the app.
 
+## Unreleased
+
+**The new layout for Prints is now on for everyone.** The old one will be discontinued soon. Until then you can tick **Use the old layout in Prints** in Settings; if you tried the new layout before and turned it off, you still have the old one. The **Parts** tab is not in the new layout: LDraw Part Studio opens plain parts instead. Tell us in an [issue](https://github.com/fhareide/tex2ldraw/issues) what keeps you on the old one.
+
+- New on a Mac: the menus are in the menu bar at the top of the screen, as in other apps: File, Edit, View, Window and Help, with keys such as Cmd+S to save. **Settings…** (Cmd+comma) is under Tex2LDraw there, no longer a button in the window. In full screen the menu bar stays, and the window's red, yellow and green buttons are in the app's top row.
+
 ## 0.38.2
 
 Prints that came out cut off or in the wrong place, and a way to pick another texture layout yourself.

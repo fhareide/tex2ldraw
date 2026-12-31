@@ -36,7 +36,13 @@ def _webview(url: str, app) -> bool:
         import webview
     except ImportError:
         return False
-    win = webview.create_window("Tex2LDraw", url, width=1440, height=920, min_size=(960, 640))
+    menus = None
+    if sys.platform == "darwin":
+        from .mac_menu import MacMenus
+        menus = MacMenus()
+    win = webview.create_window("Tex2LDraw", url, width=1440, height=920, min_size=(960, 640), js_api=menus)
+    if menus:
+        menus._window = win
     folder = webview.FileDialog.FOLDER if hasattr(webview, "FileDialog") else webview.FOLDER_DIALOG
     open_file = webview.FileDialog.OPEN if hasattr(webview, "FileDialog") else webview.OPEN_DIALOG
 
