@@ -1,10 +1,10 @@
 {
   "repo": "fhareide/tex2ldraw",
-  "tag": "lego-bridge-build-1",
+  "tag": "lego-bridge-build-2",
   "sha256": {
-    "macos-arm64": "36d970db0c6d137cf223796ce589b2bcaea3c942de58d07383cd2baa4a385fde",
-    "windows-x86_64": "f053ce4fa650ac1cf3f7842bfd790c5c203cae5aa963061fd89b49c74650cd63",
-    "linux-x86_64": "4520fc8ce09adec2fc67f5e32979ef5c7082d2cd4ccb0ab2625544fc4beb7679",
+    "macos-arm64": "1a169cf270887cd046f601c7ec28ae1570cff8e12f068cfd1aa6c385d75caeb4",
+    "windows-x86_64": "0c97489bde4dcff0a9f68104f55c0c03a5def749423fb99b2284e15891386a7f",
+    "linux-x86_64": "cb1e8e9943074b03cd008572d47410eeeab1b3197a6846fc4998594dcef1b2ab",
     "data": "4651ec81bf1c4ba7379f1390410b09aea967a5ca33034df1fc586a6a7bc12272"
   }
 }
