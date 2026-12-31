@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 from PIL import Image, ImageDraw
-from shapely.geometry import Polygon
+from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
 from tex2ldraw.colors import load_ldconfig
@@ -197,3 +197,38 @@ def test_a_printed_head_has_the_plain_heads_conditional_lines_once(sides, pieces
 
 def test_a_plain_side_gets_no_lines_of_its_own():
     assert head_lines(set(), []) == []
+
+
+@pytest.mark.parametrize("proj", ["lego", "geomdump"])
+def test_a_wide_head_texture_lies_as_the_square_one_of_the_same_print(tmp_path, proj):
+    """Releases #109: LEGO drew 1009280 again in a newer layout. Its hearing aid and lips, on rows 157-391
+    of the square texture, are on rows 150-400 of the wide one, and belong at the same heights."""
+    def heights(size, rows):
+        p = str(tmp_path / f"{size[0]}_0_VME_11003626_2DP_Front_1.png")
+        Image.new("RGBA", size).save(p)
+        s = surface_for("head-front", p, projection=proj).scaled(*size)
+        out = []
+        for row in rows:
+            q = np.array([[size[0] / 2 + 1.0, row]])
+            c = next(c for c in s.cells if Polygon(c.poly).buffer(1e-6).contains(Point(q[0])))
+            out.append(float(c.map(q)[0, 1]))
+        return np.array(out)
+    assert np.abs(heights((512, 512), (157, 391)) - heights((1024, 512), (150, 400))).max() < 0.3
+
+
+def test_a_head_meshs_uvs_follow_the_layout_of_its_texture():
+    from tex2ldraw.surfaces import head_uvs
+    old = np.array([[[6, 84.5], [256, 141.9], [506, 438.2]]]) / 512
+    new = np.array([[[1, 57.1], [256, 130.6], [511, 456.0]]]) / 512
+    old[..., 1], new[..., 1] = 1 - old[..., 1], 1 - new[..., 1]
+    for mesh in (old, new):
+        assert np.allclose(head_uvs(mesh, True), new) and np.allclose(head_uvs(mesh, False), old)
+
+
+def test_a_heads_layout_can_be_picked_and_other_parts_ignore_it(tmp_path):
+    p = str(tmp_path / "1_0_VME_11003626_2DP_Front_1.png")
+    Image.new("RGBA", (512, 512)).save(p)
+    top = lambda proj: surface_for("head-front", p, projection=proj).cells[0].poly[:, 1].min()  # noqa: E731
+    assert top("lego-old") == top("lego") and top("lego-new") != top("lego")
+    a, b = (surface_for("torso-front", p, projection=x) for x in ("lego", "lego-new"))
+    assert np.allclose(a.cells[0].affine, b.cells[0].affine)

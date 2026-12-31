@@ -23,7 +23,7 @@ import threading
 
 import numpy as np
 
-from . import autoparts, builder_app, config, geomdump, lego_parts
+from . import autoparts, builder_app, config, geomdump, lego_parts, progress
 from .batch import NAME_RE, TILES
 from .lego_parts import rev_name, without_rev
 
@@ -291,3 +291,80 @@ def listing(texture: str) -> dict:
         print(f"mesh revisions of {stem}: {e}")
     return {"revisions": sorted(known, key=lambda r: (len(r), r), reverse=True), "auto": auto, "chosen": chosen,
             "library": have}
+
+
+# -- the texture layouts there are for a print -----------------------------
+def layouts(texture: str, design: str, everywhere: bool = False) -> list[dict]:
+    """The ways LEGO's meshes lay a texture out that this print could be on, the best match first:
+    [{"rev", "uv", "cover", "broken", "auto", "picture"}]. uv: the mesh's first ("0") or second ("1")
+    UV set. cover: the share of the print on the mesh; broken: the share of the print at the layout's
+    seams that does not carry on across (0 when that is only a little). auto: the one the app takes on its own. everywhere: on the
+    mould's other revisions too, which are fetched."""
+    path, own = autoparts._texture_path(texture), design_in(texture)
+    stem = autoparts.pins(design)["stem"] or autoparts.obj_stem(design)
+    file = geomdump.obj_path(stem, config.geomdump_dir()) if stem else None
+    m = NAME_RE.match(os.path.basename(texture))
+    if not path or not file or not m:
+        return []
+    have = mesh_revision(stem) or ""
+    meshes = [(have, geomdump.load_obj(file))]
+    if everywhere and may_differ(own) and have and not autoparts.pins(design)["stem"]:
+        mould = without_rev(stem)
+        others = [r for r in listing(texture)["revisions"] if r != have]
+        for i, rev in enumerate(others):
+            progress.done(i / len(others), f"Fetching mesh revision {rev}")
+            try:
+                f = file if rev == have else (geomdump.obj_path(mould, config.geomdump_dir())
+                                              if rev == mesh_revision(mould) else fetch(mould, rev))
+                objs = geomdump.load_obj(f)
+            except (LookupError, OSError):  # gone from the Builder app, or offline
+                continue
+            if not any(alike(o, objs) for _, o in meshes):
+                meshes.append((rev, objs))
+    face, out = m.group(4).capitalize(), []
+    for rev, objs in meshes:
+        faces = {face: os.path.basename(texture)}
+        plain = autoparts.face_objects(own, faces, list(objs))
+        if not plain:
+            continue
+        auto = autoparts.second_uv_set(plain, faces, objs)
+        seen = []
+        for uv in ("0", "1"):
+            fobj = autoparts.with_uv_set(plain, objs, uv)
+            if fobj in seen:
+                continue
+            seen.append(fobj)
+            mesh = geomdump.joined(objs, fobj[0][1])
+            broken, printed = autoparts.seam_breaks(path, mesh.tris, mesh.uvs)
+            out.append({"rev": rev, "uv": uv, "cover": round(autoparts.print_coverage(path, mesh.uvs), 3),
+                        "broken": round(broken / printed, 3) if broken >= autoparts.SEAM_LEAST else 0.0,
+                        "auto": rev == have and fobj == auto, "picture": _layout_picture(path, mesh.uvs)})
+    return sorted(out, key=lambda r: (r["broken"] / 2 - r["cover"], not r["auto"]))
+
+
+def _layout_picture(path: str, uvs: np.ndarray, size: int = 144) -> str:
+    """The print with the outlines of a mesh's texture layout over it, as a data URL."""
+    import base64
+    import io
+
+    from PIL import Image, ImageDraw
+    with Image.open(path) as im:
+        art = im.convert("RGBA").resize((size * 2, size * 2))
+    back = Image.new("RGBA", art.size, (120, 124, 132, 255))
+    d = ImageDraw.Draw(back)
+    at = [[(float(u) * size * 2, (1 - float(v)) * size * 2) for u, v in t] for t in uvs]
+    for t in at:
+        d.polygon(t, fill=(196, 200, 208, 255))
+    back.alpha_composite(art)
+    d = ImageDraw.Draw(back)
+    count: dict = {}
+    for t in at:  # the outline only: an edge one triangle has
+        for i in range(3):
+            e = tuple(sorted((tuple(round(c, 1) for c in t[i]), tuple(round(c, 1) for c in t[(i + 1) % 3]))))
+            count[e] = count.get(e, 0) + 1
+    for (a, b), n in count.items():
+        if n == 1:
+            d.line((*a, *b), fill=(230, 60, 160, 255), width=2)
+    buf = io.BytesIO()
+    back.convert("RGB").resize((size, size), Image.LANCZOS).save(buf, "PNG", optimize=True)
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()

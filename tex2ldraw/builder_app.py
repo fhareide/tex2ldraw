@@ -584,10 +584,17 @@ FLAT_BEND = 0.005  # LDD units (0.125 LDU): placed stickers bent less than this 
 
 
 def sheet_have(sheet: StickerSheet) -> bool:
-    """The sheet's sheet.json and every sticker texture are on disk."""
+    """The sheet's sheet.json and every sticker texture are on disk. A sheet.json written when the
+    parts the stickers are on could not be read (71460, releases #105) does not count."""
     folder = sheet_folder(sheet)
-    return os.path.isfile(os.path.join(folder, "sheet.json")) and all(
-        os.path.isfile(os.path.join(folder, f"{s.texture}.png")) for s in sheet.stickers)
+    if not all(os.path.isfile(os.path.join(folder, f"{s.texture}.png")) for s in sheet.stickers):
+        return False
+    try:
+        with open(os.path.join(folder, "sheet.json"), encoding="utf-8") as f:
+            stuck = any(s.get("placements") for s in json.load(f).get("stickers", []))
+    except (OSError, ValueError):
+        return False
+    return stuck or not sheet.placements
 
 
 def import_sticker_sheet(sku: str, sheet: StickerSheet, overwrite: bool = False, step=None,
@@ -1029,6 +1036,18 @@ def _design_moulds(stamp: tuple) -> dict[str, list[str]]:
 def rb_base(part: str) -> str:
     """Rebrickable's number for a print without its print: 3626cpr1234 -> 3626c, 973pat01 -> 973."""
     return re.sub(r"(?:pr|pat|pb)\d.*$", "", part or "")
+
+
+def mould_parts(mould: str) -> list[str]:
+    """Rebrickable's numbers for a mould, the one on most elements first: its parts keep the number they
+    began with where LEGO gave the mould a new one (35280 is 6259)."""
+    cat, count = catalog(), {}
+    for ie in indexed_elements().values():
+        if ie.el.design == mould and len(ie.el.parts) == 1:
+            part = rb_base(cat.elements.get(ie.el.element, {}).get("part", ""))
+            if part:
+                count[part] = count.get(part, 0) + 1
+    return sorted(count, key=lambda p: -count[p])
 
 
 def mould_number(part: str) -> str:

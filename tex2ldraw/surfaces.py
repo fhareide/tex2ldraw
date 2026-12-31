@@ -479,16 +479,26 @@ class HeadMapping:
     The planar defaults were calibrated against the 161 official 3626cp
     patterns (bench.head_fit). LEGO's own UVs are arc-length, which keeps the
     texture's scale around the sides; fit_head_mapping derives those.
+    rows, (Y, py) pairs from the top down, replace cv and sv where py does not
+    follow Y in one straight line.
     """
     cu: float = 256.0
     su: float = 13.6
     cv: float = 70.0
     sv: float = 18.0
     model: str = "planar"
+    rows: tuple[tuple[float, float], ...] = ()
+
+    def _row(self, y: np.ndarray) -> np.ndarray:
+        if not self.rows:
+            return self.cv + self.sv * y
+        Y, py = np.array(self.rows).T
+        k = np.clip(np.searchsorted(Y, y) - 1, 0, len(Y) - 2)  # past the ends: on as the last stretch goes
+        return py[k] + (y - Y[k]) * (py[k + 1] - py[k]) / (Y[k + 1] - Y[k])
 
     def to_px(self, x: np.ndarray, y: np.ndarray, angle: np.ndarray, r: np.ndarray) -> np.ndarray:
         u = self.su * (HEAD_R * angle if self.model == "arc" else r * np.sin(angle))
-        return np.c_[self.cu + u, self.cv + self.sv * y]
+        return np.c_[self.cu + u, self._row(np.asarray(y, float))]
 
 
 def _head_rings() -> list[tuple[float, float]]:
@@ -714,11 +724,42 @@ def _fitted(name: str, design: str, obj: str, root: str) -> tuple[object, float]
 
 # LEGO projection, fitted from GeomDump 3626.obj / 3814.obj (residual about 2 px of 512).
 LEGO_HEAD = HeadMapping(cu=256.0, su=12.42, cv=58.66, sv=18.65, model="arc")
+# LEGO laid the head's texture out anew with revision S of the mould, and drew the prints again for it as
+# 1024 x 512 textures (releases #109). 1009280 in both: rows 157-391 of the square one are rows 150-400 of
+# the wide one. The rows of either at the same heights of the mesh, and the columns at -90, -45, 0, 45, 90 degrees:
+_HEAD_Y = (1.16, 2.62, 4.25, 17.13, 18.75, 20.07)
+_ROWS, _ROWS_WIDE = (84.5, 111.3, 141.9, 377.7, 407.7, 438.2), (57.1, 95.7, 130.6, 383.3, 418.2, 456.0)
+_COLS, _COLS_WIDE = (6.0, 128.0, 256.0, 384.0, 506.0), (1.0, 128.0, 256.0, 384.0, 511.0)
+LEGO_HEAD_WIDE = HeadMapping(cu=256.0, su=12.505, cv=39.0, sv=20.43, model="arc", rows=tuple(zip(_HEAD_Y, _ROWS_WIDE)))
+
+
+def wide_head(texture_path: str | None) -> bool:
+    """A head texture in LEGO's newer layout, by its shape: twice as wide as high. The mould's revision
+    does not tell: a set can name an older mould with a print drawn again since."""
+    from PIL import Image
+    try:
+        with Image.open(texture_path) as im:
+            return im.width == 2 * im.height
+    except (OSError, ValueError, AttributeError, TypeError):
+        return False
+
+
+def head_uvs(uvs: np.ndarray, wide: bool) -> np.ndarray:
+    """A head mesh's print UVs in the layout of the texture shown on it, whichever revision the mesh is."""
+    top = (1 - uvs[..., 1].max()) * 512
+    if (top < (_ROWS[0] + _ROWS_WIDE[0]) / 2) == wide:
+        return uvs
+    (r0, c0), (r1, c1) = ((_ROWS, _COLS), (_ROWS_WIDE, _COLS_WIDE))[::1 if wide else -1]
+    return np.stack([np.interp(uvs[..., 0] * 512, c0, c1) / 512, 1 - np.interp((1 - uvs[..., 1]) * 512, r0, r1) / 512], -1)
+
+
 LEGO_TORSO = {
     "front": np.array([[13.5674, -0.0075, 256.231], [-0.0004, 15.9225, -0.1508]]),
     "back": np.array([[-13.5555, 0.0491, 255.5134], [0.0538, 15.8783, 1.3524]]),
 }
 PROJECTIONS = ("lego", "classic", "geomdump")
+# a head's texture layout by the user's choice, where its shape does not tell (wide_head); "lego" on other parts
+HEAD_LAYOUTS = {"lego-old": False, "lego-new": True}
 
 
 def surface_for(name: str, texture_path: str | None = None, *, projection: str = "lego",
@@ -728,20 +769,23 @@ def surface_for(name: str, texture_path: str | None = None, *, projection: str =
     (lego_parts.judging)."""
     kind, side = name.split("-")
     if kind in lego_parts.BY_KIND:
-        return _lego_part_surface(kind, side, projection, together)
-    if projection == "geomdump" and texture_path:
+        return _lego_part_surface(kind, side, "lego" if projection in HEAD_LAYOUTS else projection, together)
+    wide = kind == "head" and projection != "classic" and HEAD_LAYOUTS.get(projection, wide_head(texture_path))
+    if projection in HEAD_LAYOUTS:
+        projection = "lego"
+    if projection == "geomdump" and texture_path and not wide:
         from . import config
         ref = texture_object(os.path.basename(texture_path))
         root = geomdump or config.geomdump_dir()
         fit = _fitted(name, ref[0], ref[1], root) if ref and root else None
-        if fit is not None:
+        if fit is not None and not (kind == "head" and fit[0].sv > 19.5):  # a revision S mesh is laid out for wide textures
             mapping, res = fit
             label = f"Original geom UVs ({ref[1]}, fit residual {res:.1f} px)"
             return head(side, mapping, label=label) if kind == "head" else torso(side, mapping=mapping, label=label)
         projection = "lego"  # no dump for this texture
-    if projection == "lego":
+    if projection == "lego" or wide:
         label = "Original projection"
-        return head(side, LEGO_HEAD, label=label) if kind == "head" else torso(side, mapping=LEGO_TORSO[side], label=label)
+        return head(side, LEGO_HEAD_WIDE if wide else LEGO_HEAD, label=label) if kind == "head" else torso(side, mapping=LEGO_TORSO[side], label=label)
     return SURFACES[name]()
 
 

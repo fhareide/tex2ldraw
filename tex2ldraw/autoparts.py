@@ -42,7 +42,7 @@ from .lego_parts import TEX, PartSpec, _merge_cells, _plain, _shoelace, design_n
 
 ITEMS_DATA = os.path.join(os.path.dirname(__file__), "data", "design_items.json")
 MIN_COVER = 0.6  # least share of every print an automatically chosen LDraw part must take
-VERSION = 18  # bump to refit cached parts after a fitting change
+VERSION = 19  # bump to refit cached parts after a fitting change
 ORIGINAL_SHARE = 0.1  # of the progress bar for building a part from its OBJ, against 1 per LDraw part tried
 PLAIN_OBJECTS = ("Shell", "Exp_ColorChange_1")  # part geometry that can also carry a whole-part print
 PLAIN_RE = re.compile(r"^(Shell|Exp_ColorChange_(\d+))$")  # ... and Exp_ColorChange_2, _3 of multi-colour moulds
@@ -226,19 +226,26 @@ def _turn(v) -> tuple:
         return NO_TURN
 
 
+def _uv(v) -> str | None:
+    """A stored texture layout: "0" or "1", the mesh's first or second UV set; None: automatic."""
+    return str(v) if str(v) in ("0", "1") else None
+
+
 def _override(value) -> dict:
     """One stored override. Settings written before the OBJ could be chosen hold the
     LDraw part on its own as a string."""
     if isinstance(value, str):
-        return {"ldraw": value or None, "stem": None, "turn": NO_TURN}
+        return {"ldraw": value or None, "stem": None, "turn": NO_TURN, "uv": None}
     if isinstance(value, dict):
-        return {"ldraw": value.get("ldraw") or None, "stem": value.get("stem") or None, "turn": _turn(value.get("turn"))}
-    return {"ldraw": None, "stem": None, "turn": NO_TURN}
+        return {"ldraw": value.get("ldraw") or None, "stem": value.get("stem") or None, "turn": _turn(value.get("turn")),
+                "uv": _uv(value.get("uv"))}
+    return {"ldraw": None, "stem": None, "turn": NO_TURN, "uv": None}
 
 
 def overrides() -> dict:
-    """{design: {"ldraw": part / ORIGINAL / None, "stem": OBJ stem / None, "turn": (x, y, z)}} the
-    user has pinned. turn: quarter turns of the OBJ before it is fitted to the LDraw part."""
+    """{design: {"ldraw": part / ORIGINAL / None, "stem": OBJ stem / None, "turn": (x, y, z),
+    "uv": "0" / "1" / None}} the user has pinned. turn: quarter turns of the OBJ before it is fitted
+    to the LDraw part; uv: which of the mesh's texture layouts its prints are on."""
     try:
         with open(_overrides_path(), encoding="utf-8") as f:
             raw = json.load(f)
@@ -246,16 +253,17 @@ def overrides() -> dict:
         return {}
     found = {d: _override(v) for d, v in (raw or {}).items()}
     # a mesh revision's own "automatic" counts too: without one it takes the mould's (pins)
-    return {d: o for d, o in found.items() if o["ldraw"] or o["stem"] or any(o["turn"]) or without_rev(d) != d}
+    return {d: o for d, o in found.items() if o["ldraw"] or o["stem"] or any(o["turn"]) or o["uv"] or without_rev(d) != d}
 
 
 def pins(design: str) -> dict:
     """What the user has pinned for a design. Prints of another mesh revision (revisions.py) follow
-    the mould's LDraw part and turn until they are given their own; the OBJ is the revision's."""
+    the mould's LDraw part and turn until they are given their own; the OBJ and its layouts are
+    the revision's."""
     o = overrides()
     if design in o:
         return o[design]
-    return {"ldraw": None, "turn": NO_TURN, **o.get(without_rev(design), {}), "stem": None}
+    return {"ldraw": None, "turn": NO_TURN, **o.get(without_rev(design), {}), "stem": None, "uv": None}
 
 
 def check_ldraw(design: str, part: str) -> str:
@@ -279,20 +287,22 @@ def check_stem(stem: str) -> str:
 
 
 def set_override(design: str, ldraw: str | None = None, stem: str | None = None,
-                 turn=NO_TURN) -> PartSpec | None:
+                 turn=NO_TURN, uv: str | None = None) -> PartSpec | None:
     """Pin a design's fit and refit it. Both sides are set at once, so passing None for one
     puts that side back to automatic; ldraw ORIGINAL builds the part from the OBJ itself.
-    turn: quarter turns about X, Y, Z of the OBJ before it is fitted (geomdump.quarter_turns)."""
+    turn: quarter turns about X, Y, Z of the OBJ before it is fitted (geomdump.quarter_turns).
+    uv: the mesh's UV set the prints are on, "0" or "1" (with_uv_set)."""
     ldraw = (ldraw or "").strip().removesuffix(".dat") or None
     stem = (stem or "").strip() or None
-    turn = _turn(turn)
+    turn, uv = _turn(turn), _uv(uv)
     if ldraw and ldraw != ORIGINAL:
         check_ldraw(design, ldraw)
     if stem:
         check_stem(stem)
     o = overrides()
-    if ldraw or stem or any(turn) or without_rev(design) != design:
-        o[design] = {"ldraw": ldraw, "stem": stem, **({"turn": list(turn)} if any(turn) else {})}
+    if ldraw or stem or any(turn) or uv or without_rev(design) != design:
+        o[design] = {"ldraw": ldraw, "stem": stem, **({"turn": list(turn)} if any(turn) else {}),
+                     **({"uv": uv} if uv else {})}
     else:
         o.pop(design, None)
     os.makedirs(cache_dir(), exist_ok=True)
@@ -483,6 +493,13 @@ def second_uv_set(fobj: tuple, faces: dict[str, str], objs: dict) -> tuple:
             obj = "+".join(uv_sets(image, keys, objs))
         out.append((face, obj))
     return tuple(out)
+
+
+def with_uv_set(fobj: tuple, objs: dict, uv: str) -> tuple:
+    """fobj on the mesh's first ("0") or second ("1") UV set, by the user's choice."""
+    from .geomdump import UV1, object_name
+    on = lambda k: object_name(k) + (UV1 if uv == "1" and objs[object_name(k)].uvs1 is not None else "")  # noqa: E731
+    return tuple((face, "+".join(on(k) for k in obj.split("+"))) for face, obj in fobj)
 
 
 def fit_original(spec: PartSpec, objs: dict, base: dict | None = None) -> dict:
@@ -722,11 +739,13 @@ def ensure(design: str, faces: dict[str, str]) -> PartSpec | None:
             return None
         progress.done(0, "Reading the LEGO mesh")
         objs = load_obj(path)
-        fobj = second_uv_set(face_objects(design, faces, list(objs)), faces, objs)
+        fobj = face_objects(design, faces, list(objs))
+        fobj = with_uv_set(fobj, objs, pinned["uv"]) if pinned["uv"] else second_uv_set(fobj, faces, objs)
         if not fobj:
             return None
         from .ldd import design_title
-        cache = os.path.join(cache_dir(), f"{design}.json")
+        # a fit for each layout picked, so going back and forth between them costs one fit each
+        cache = os.path.join(cache_dir(), f"{design}{'.uv' + pinned['uv'] if pinned['uv'] else ''}.json")
         override = pinned["ldraw"]
         aliases = mould_numbers(design, stem)
         # the title is not in the key: it is no part of the fit, and Rebrickable may name
@@ -822,7 +841,7 @@ def fit_report(design: str) -> dict | None:
     return {**fit, "original": bool(entry.get("original")), "stem": stem, "revision": mesh_revision(stem),
             "source": source, "source_name": SOURCES.get(source, ""),
             "stem_override": pins(design)["stem"],
-            "turn": list(pins(design)["turn"]),
+            "turn": list(pins(design)["turn"]), "uv": pins(design)["uv"],
             "coverage": {f: fd["coverage"] for f, fd in entry["faces"].items()}}
 
 

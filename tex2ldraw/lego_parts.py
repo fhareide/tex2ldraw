@@ -469,8 +469,17 @@ def judging(spec: PartSpec, meshes: dict, tol: float = 1.2) -> tuple:
             near = d < tol
             if not (near[0] or near.sum() >= 3):
                 continue
-            agree = dn[k[near]] @ n
-            if np.median(agree) < least:  # the print faces the same way as this triangle
+            agree = dn[k] @ n
+            if near[0] and agree[0] >= AGREE and np.median(agree[near]) < least:
+                # Its middle lies on the print; the corners of a long narrow facet that ends at the part's
+                # side are as near the side's own triangles, which face away (releases #91, #92). There the
+                # print counts when it is within reach too.
+                facing = np.nonzero(dn @ n >= AGREE)[0]
+                turned = np.nonzero(near & (agree < least))[0]
+                fd, fk = _closest(samples[turned], dt[facing])
+                on = fd < tol
+                agree[turned[on]] = dn[facing[fk[on]]] @ n
+            if np.median(agree[near]) < least:  # the print faces the same way as this triangle
                 continue
             found.append((float(d[near].mean()), plain_obj[face], i, face, d))
         if not found:

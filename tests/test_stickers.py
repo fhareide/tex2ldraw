@@ -167,6 +167,9 @@ def test_sheet_json_round_trip_with_import(tmp_path, monkeypatch):
     data = json.loads((tmp_path / "stickers" / "6480908" / "sheet.json").read_text())
     st, = data["stickers"]
     assert (st["index"], st["shape"], st["rotation"], data["sets"]) == (2, "1003571", 90, ["60423"])
+    # written before its parts could be read (releases #105): fetched again
+    (tmp_path / "stickers" / "6480908" / "sheet.json").write_text(json.dumps({**data, "stickers": [{**st, "placements": []}]}))
+    assert not builder_app.sheet_have(sh)
     p, = st["placements"]
     assert p["host"] == "3001" and p["flat"] and p["mesh"]["v"][0][1] == 0.01
     # fetched again (another set's model, say): one sticker, its placements not doubled
@@ -757,3 +760,19 @@ def test_a_shortcut_saved_with_the_noise_keeps_its_number(tmp_path, monkeypatch)
     assert stickers.shortcut_name(sc(0), str(tmp_path)) == "87079d01.dat"
     assert stickers.shortcut_name(sc(5), str(tmp_path)) == "87079d02.dat"
     assert stickers.shortcut_name(sc(0, "b.dat"), str(tmp_path)) == "87079d02.dat"
+
+
+def test_a_part_ldraw_has_under_another_number_takes_its_sticker(monkeypatch, tmp_path):
+    """71460's sticker 12 is on LEGO's 35280, which LDraw has as 6259 (releases #105)."""
+    from tex2ldraw import autoparts, geomdump
+    tried = []
+    def fit(design, part, root):
+        tried.append(part)
+        return np.eye(3), np.zeros(3), 0.1
+    monkeypatch.setattr(builder_app, "mould_parts", lambda design: ["6259"])
+    monkeypatch.setattr(autoparts, "ldraw_candidates", lambda *n: [x for x in n if x in ("6259", "3001")])
+    monkeypatch.setattr(geomdump, "part_fit", fit)
+    got = stickers._host_fit("35280", str(tmp_path), ("a.obj", 1.0))
+    assert got.part == "6259" and tried == ["6259.dat"]
+    tried.clear()
+    assert stickers._host_fit("3001", str(tmp_path), ("a.obj", 1.0)).part == "3001" and tried == ["3001.dat"]

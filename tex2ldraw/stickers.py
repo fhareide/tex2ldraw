@@ -551,6 +551,15 @@ class HostFit:
     reason: str
 
 
+def _other_numbers(design: str) -> list[str]:
+    """Rebrickable's numbers for a mould LDraw has under another one than LEGO's (35280, 6259.dat)."""
+    from . import builder_app
+    try:
+        return [p for p in builder_app.mould_parts(design) if p != design]
+    except Exception:  # noqa: BLE001 - no part index or catalogue: LEGO's own number is all there is
+        return []
+
+
 @lru_cache(maxsize=128)
 def _host_fit(design: str, root: str, stamp) -> HostFit:
     from . import autoparts, geomdump
@@ -560,14 +569,17 @@ def _host_fit(design: str, root: str, stamp) -> HostFit:
     if stamp is None:
         return none(f"no OBJ of part {design} (fetch the sheet again to get it)")
     best = None
-    for part in autoparts.ldraw_candidates(design):
-        try:
-            R, t, res = geomdump.part_fit(design, part + ".dat", root)
-        except Exception:  # noqa: BLE001 - a candidate that does not load is skipped
-            continue
-        if best is None or res < best[3]:
-            best = (part, R, t, res)
-        if res < 0.2:
+    for numbers in (lambda: [design], lambda: _other_numbers(design)):
+        for part in autoparts.ldraw_candidates(*numbers()):
+            try:
+                R, t, res = geomdump.part_fit(design, part + ".dat", root)
+            except Exception:  # noqa: BLE001 - a candidate that does not load is skipped
+                continue
+            if best is None or res < best[3]:
+                best = (part, R, t, res)
+            if res < 0.2:
+                break
+        if best is not None and best[3] <= HOST_TOL:
             break
     if best is None:
         return none(f"no LDraw part for {design}")

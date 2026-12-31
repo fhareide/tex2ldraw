@@ -10,6 +10,10 @@ downloading the app.
 - Fixed: the error *need at least one array to concatenate* on foil wings and other pieces that come in more than one shape, as the Balrog's wings in 10367 ([#94](https://github.com/fhareide/tex2ldraw/issues/94)). The other wing's print goes on the same foil turned over.
 - Fixed: a sticker shortcut placed a sticker a hair off the middle of its part, as 0.00025 0 0.00038 on the tile 87079, when parts are saved with more than three decimals ([#104](https://github.com/fhareide/tex2ldraw/issues/104)). Save the sticker again to correct its shortcut; it keeps its number.
 - Fixed: **Open in LDraw Part Studio** said the program was not on this computer unless it was running ([#101](https://github.com/fhareide/tex2ldraw/issues/101)). Tex2LDraw now remembers where it ran from, and you can show it the folder.
+- New: **Texture layout** in **Change fit…**, for a print that is cut up or lands in the wrong place. LEGO's mesh can lay a print out in more than one way; the list shows each with a picture, the best match first, and can look through the mould's other mesh revisions too. For minifig heads, **Projection** has the newer and the older head layout.
+- Fixed: prints missing or cut off on long narrow facets, as on the Technic panel 7101 ([#92](https://github.com/fhareide/tex2ldraw/issues/92)) and the curved brick 6192b ([#91](https://github.com/fhareide/tex2ldraw/issues/91)). Such a part is fitted again the first time you open it.
+- Fixed: faces too tall on heads whose texture is 1024 x 512, as 3626cpr3269 ([#109](https://github.com/fhareide/tex2ldraw/issues/109)). LEGO laid the head's texture out anew, and the app now tells the two layouts apart.
+- Fixed: the stickers of 71460, and of other sets whose instructions are written the same way, came flat and without the parts they are on ([#105](https://github.com/fhareide/tex2ldraw/issues/105)). Add the set again to fetch its sticker sheet anew.
 
 ## 0.38.1
 

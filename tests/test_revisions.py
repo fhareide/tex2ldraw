@@ -182,3 +182,40 @@ def test_a_print_the_index_names_no_revision_for_goes_where_it_is_whole(app, tmp
     assert revisions.listing(NEW)["auto"] == "C"
     revisions.choose(NEW, "A")  # the user's own choice still goes first
     assert revisions.design_for(NEW) == (DESIGN, True)
+
+
+def _two_sets():
+    """MESHES["A"] with a second UV set, turned over."""
+    vt1 = "#vt1 1 1\n#vt1 0 1\n#vt1 0 0\n#vt1 1 0\n"
+    return MESHES["A"].replace("f 1/1 2/2", vt1 + "f 1/1 2/2", 1)
+
+
+def test_a_print_is_put_on_the_layout_the_user_picks(app, tmp_path):
+    """The mesh's texture layouts, best first, with the one taken automatically marked; one picked is
+    what the part is fitted with, and Automatic takes it back."""
+    (tmp_path / "builder-app" / "GeomDump" / "OBJ" / "99999.obj").write_text(_two_sets())
+    app.api_autopart({"design": DESIGN, "image": OLD})
+    got = app.api_layouts({"design": DESIGN, "image": OLD})["layouts"]
+    assert {(r["rev"], r["uv"]) for r in got} == {("A", "0"), ("A", "1")}
+    assert [r["auto"] for r in got].count(True) == 1 and all(r["picture"].startswith("data:image/png") for r in got)
+    objects = lambda: [o for _, o in lego_parts.BY_DESIGN[DESIGN].faces]  # noqa: E731
+    pick = lambda uv: app.api_autopart_override({"design": DESIGN, "image": OLD, "uv": uv})["part"]["fit"]["uv"]  # noqa: E731
+    before = objects()
+    assert pick("1") == "1" and objects() == ["Shell@uv1"]
+    assert pick("0") == "0" and objects() == ["Shell"]
+    assert pick(None) is None and objects() == before
+    assert autoparts.overrides() == {}
+
+
+def test_layouts_of_other_revisions_are_fetched_when_asked_for(app):
+    app.api_autopart({"design": DESIGN, "image": OLD})
+    assert {r["rev"] for r in app.api_layouts({"design": DESIGN, "image": OLD})["layouts"]} == {"A"}
+    got = app.api_layouts({"design": DESIGN, "image": OLD, "all": True})["layouts"]
+    assert {r["rev"] for r in got} == {"A", "C"}  # B is laid out as A: nothing to pick
+
+
+def test_layouts_that_miss_or_cut_the_print_come_last(app, tmp_path, monkeypatch):
+    (tmp_path / "builder-app" / "GeomDump" / "OBJ" / "99999.obj").write_text(_two_sets())
+    app.api_autopart({"design": DESIGN, "image": OLD})
+    monkeypatch.setattr(autoparts, "print_coverage", lambda path, uvs: 0.3 if uvs[0, 0, 0] == 0 else 0.9)
+    assert [r["uv"] for r in app.api_layouts({"design": DESIGN, "image": OLD})["layouts"]] == ["1", "0"]

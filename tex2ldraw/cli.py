@@ -20,7 +20,7 @@ from . import config, lego_parts, plain, stickers, symmetry
 from .pipeline import Options, convert
 from .prims import RESOLUTIONS
 from .score import color_error, mesh_check, render
-from .surfaces import PART_TITLES, PROJECTIONS, SURFACES, base_lines, head_lines, part_for_surface, surface_for
+from .surfaces import HEAD_LAYOUTS, PART_TITLES, PROJECTIONS, SURFACES, base_lines, head_lines, part_for_surface, surface_for
 
 
 def _size(s: str) -> tuple[float, float]:
@@ -51,7 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--back", help="with --surface: texture for the opposite side, written into the same part")
     ap.add_argument("--also", action="append", default=[], metavar="SURFACE=PNG",
                     help="with --surface: another printed face of the same part, e.g. legleft-side=side.png")
-    ap.add_argument("--projection", choices=PROJECTIONS, default="lego",
+    ap.add_argument("--projection", choices=(*PROJECTIONS, *HEAD_LAYOUTS), default="lego",
                     help="with --surface: lego (the original projection, default), classic, or geomdump (refit live from the original geom)")
     ap.add_argument("--front-z", type=float, default=-10.0)
     ap.add_argument("--front-top", type=float, default=0.0, help="y of the top edge of a --front face")

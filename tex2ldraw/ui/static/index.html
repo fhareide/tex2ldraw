@@ -469,6 +469,12 @@ dialog .ft { padding: 12px 18px; border-top: 1px solid var(--line); display: fle
 #fitDlg .col { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
 #fitDlg .list { overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; flex: 1; min-height: 0; }
 #fitDlg .opt { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 5px 8px; cursor: pointer; font-size: 12px; }
+#fitDlg .col:first-child { overflow-y: auto; }
+#fitDlg .col:first-child > * { flex-shrink: 0; }
+#fitDlg #fitObjList { min-height: 110px; }
+#fitDlg #fitLayList { max-height: 190px; }
+#fitDlg #fitLayList .opt.pic { grid-template-columns: 60px 1fr auto; }
+#fitDlg #fitLayList img { width: 60px; height: 60px; border-radius: 4px; display: block; }
 #fitDlg .opt:hover, #fitDlg .opt.sel { background: var(--accent-weak); }
 #fitDlg .opt.sel .nm { font-weight: 600; }
 #fitDlg .opt .sub { font-size: 11px; color: var(--muted); }
@@ -1036,7 +1042,7 @@ body.nl #vecBar.pick { max-height: 32px; overflow: hidden; align-content: flex-s
       <div class="hint" id="fitMsg"></div>
       <div class="hint" id="fitObjMsg" style="margin-top:2px"></div>
       <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
-        <button class="small" id="fitEdit" title="Choose the original part and the LDraw part this design is fitted to">Change fit…</button>
+        <button class="small" id="fitEdit" title="Choose the original part, how the print is laid out on it, and the LDraw part">Change fit…</button>
         <button class="small" id="fitAuto" title="Choose both again automatically">Automatic</button>
         <button class="small" id="fitMore">Details</button>
       </div>
@@ -1078,6 +1084,8 @@ body.nl #vecBar.pick { max-height: 32px; overflow: hidden; align-content: flex-s
           <option value="lego">Original projection (default)</option>
           <option value="classic">Classic projection</option>
           <option value="geomdump">Refit from original geom UVs</option>
+          <option value="lego-new" class="headLay" hidden>Newer head layout</option>
+          <option value="lego-old" class="headLay" hidden>Older head layout</option>
         </select></label>
       <div class="hint" id="mappingHint"></div>
       <div id="unrollRow" style="display:none;margin-top:8px">
@@ -1661,9 +1669,14 @@ body.nl #vecBar.pick { max-height: 32px; overflow: hidden; align-content: flex-s
           <input id="fitMeshFile" type="file" accept=".obj">
           <div class="hint" id="fitMeshMsg" style="margin-top:4px"></div>
         </div>
+        <div id="fitLayBox" style="display:none">
+          <b>Texture layout</b>
+          <span class="hint" style="display:block;margin:4px 0">LEGO's mesh can lay a print out in more than one way. Pick another when the print is cut up or lands in the wrong place.</span>
+          <div class="list" id="fitLayList"></div>
+          <button class="small" type="button" id="fitLayAll" style="margin-top:6px" title="Fetch the mould's other mesh revisions and list their layouts too">Look in other mesh revisions</button>
+        </div>
         <div id="fitRevBox" style="display:none">
-          <b>Mesh revision</b> <select id="fitRev"></select>
-          <span class="hint" style="display:block;margin:4px 0 8px">LEGO reworks a mould's mesh now and then, sometimes with a new texture layout. Pick another when this print lands in the wrong places. It counts for this print only.</span>
+          <label title="LEGO reworks a mould's mesh now and then, sometimes with a new texture layout. It counts for this print only"><b>Mesh revision</b> <select id="fitRev" style="width:auto"></select></label>
         </div>
         <b class="fitAutoOnly">Original part</b>
         <span class="hint fitAutoOnly">The OBJ the original geometry and the print's UVs are taken from.</span>
@@ -2822,6 +2835,9 @@ function onPart(reconvert = true) {
     : "Not stuck on any part in the fetched models.";
   if (!curved()) { S.sides = {}; S.side = null; }
   $("headTypeRow").style.display = isHead() ? "" : "none";
+  // LEGO has laid the head's texture out in two ways; the app goes by the picture's shape, and these say otherwise
+  for (const o of document.querySelectorAll("#projection .headLay")) o.hidden = o.disabled = !isHead();
+  if (!isHead() && $("projection").value.startsWith("lego-")) $("projection").value = "lego";
   showSides(); showFit(); showRbPart(); renderBase(); render();
   if (reconvert) schedule(0);
 }
@@ -3125,7 +3141,7 @@ $("fitMore").onclick = () => { const d = $("fitDetails"); d.style.display = d.st
 
 /* Both sides are picked the same way: a debounced search over a list of options, with the
    automatic choice (and, for LDraw, the original geometry) always on top. */
-const FIT = { stem: null, ldraw: null, custom: false, obj: null, rev: "", was: "" };
+const FIT = { stem: null, ldraw: null, custom: false, obj: null, rev: "", was: "", uv: null, lays: [] };
 const fitOpt = (v, nm, sub, tag, sel) => `<div class="opt${sel ? " sel" : ""}" data-v="${esc(v ?? "")}">`
   + `<div><div class="nm">${esc(nm)}</div><div class="sub">${esc(sub)}</div></div>`
   + (tag ? `<span class="src">${esc(tag)}</span>` : "<span></span>") + "</div>";
@@ -3178,10 +3194,48 @@ $("fitEdit").onclick = () => {
   $("fitObjQ").value = ""; $("fitLdrQ").value = "";
   $("fitDlgMsg").textContent = FIT.custom ? "The part keeps its name and what you drew on its prints."
     : "Both sides are applied together; leave either on Automatic to let the fit choose it.";
-  showObjs(); showLdraws(); showRevs();
+  FIT.uv = p.fit.uv || null; FIT.lays = [];
+  showObjs(); showLdraws(); showRevs(); loadLays(false);
   $("fitDlg").showModal();
 };
-const fitPins = () => JSON.stringify([FIT.ldraw, FIT.stem, ["X", "Y", "Z"].map((a) => $("fitTurn" + a).value)]);
+// The texture layouts the print can be on, the best match first; one of another mesh revision picks that too.
+async function loadLays(all) {
+  const image = S.image, design = currentPart().design;
+  $("fitLayBox").style.display = "none";
+  if (FIT.custom) return;
+  try {
+    const req = { image, design, all }, r = all
+      ? await fitJob("/api/autopart/layouts", req, "Looking in other mesh revisions", { cancel: false, hint: "Each is fetched once." })
+      : await api("/api/autopart/layouts", req);
+    if (S.image !== image) return;
+    FIT.lays = r.layouts;
+  } catch (e) { if (all) $("fitDlgMsg").textContent = e.message; }
+  $("fitLayAll").style.display = all ? "none" : "";
+  showLays();
+}
+const layRev = () => baseRev(currentPart().design) || (currentPart().fit || {}).revision || "";
+const baseRev = (d) => ((/-rev(\w+)$/i.exec(d) || [])[1] || "").toUpperCase();
+function showLays() {
+  $("fitLayBox").style.display = FIT.lays.length ? "" : "none";
+  const here = $("fitRev").value || layRev(), cut = (l) => l.broken ? `${Math.round(l.broken * 100)}% cut at its seams` : "not cut at its seams";
+  const revs = new Set(FIT.lays.map((l) => l.rev)).size > 1;
+  $("fitLayList").innerHTML = fitOpt(null, "Automatic", "The layout that suits the print best", "", FIT.uv === null)
+    + FIT.lays.map((l, i) => `<div class="opt pic${FIT.uv === l.uv && l.rev === here ? " sel" : ""}" data-i="${i}"><img src="${l.picture}" alt="">`
+      + `<div><div class="nm">Layout ${i + 1}${revs && l.rev ? `, mesh revision ${esc(l.rev)}` : ""}</div>`
+      + `<div class="sub">${Math.round(l.cover * 100)}% of the print on the part, ${cut(l)}</div></div>`
+      + (l.auto ? '<span class="src">Automatic</span>' : "<span></span>") + "</div>").join("");
+}
+$("fitLayList").onclick = (e) => {
+  const o = e.target.closest(".opt"), l = o && FIT.lays[o.dataset.i];
+  if (!o) return;
+  FIT.uv = l ? l.uv : null;
+  if (!l) $("fitRev").value = "";
+  else if (l.rev !== ($("fitRev").value || layRev())) $("fitRev").value = l.rev;
+  showLays();
+};
+$("fitLayAll").onclick = () => loadLays(true);
+$("fitRev").onchange = () => { FIT.uv = null; showLays(); };  // the layout picked was the other mesh's
+const fitPins = () => JSON.stringify([FIT.ldraw, FIT.stem, FIT.uv, ["X", "Y", "Z"].map((a) => $("fitTurn" + a).value)]);
 async function showRevs() {
   const image = S.image;
   FIT.rev = $("fitRev").value = ""; FIT.was = fitPins(); $("fitRevBox").style.display = "none";
@@ -3192,11 +3246,12 @@ async function showRevs() {
     + r.revisions.map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
   $("fitRev").value = FIT.rev = r.chosen || "";
   $("fitRevBox").style.display = "";
+  showLays();
 }
 // Another mesh revision makes the print another design: it is opened again on that one's part.
 async function setRevision(revision) {
   const image = S.image, key = S.pkey, design = currentPart().design;
-  const pins = fitPins() === FIT.was ? {} : { ldraw: FIT.ldraw, stem: FIT.stem, turn: ["X", "Y", "Z"].map((a) => +$("fitTurn" + a).value) };
+  const pins = fitPins() === FIT.was ? {} : { ldraw: FIT.ldraw, stem: FIT.stem, uv: FIT.uv, turn: ["X", "Y", "Z"].map((a) => +$("fitTurn" + a).value) };
   flushItemSave();
   try {
     const j = await fitJob("/api/autopart/override", { design, image, revision, ...pins },
@@ -3211,7 +3266,7 @@ async function setRevision(revision) {
     loadList(); loadFamilies();
   } catch (e) { $("err").textContent = e.message; }
 }
-$("fitApply").onclick = () => { $("fitDlg").close(); if (FIT.custom) return refitCustom(); if ($("fitRev").value !== FIT.rev) return setRevision($("fitRev").value); refit(FIT.ldraw, FIT.stem, ["X", "Y", "Z"].map((a) => +$("fitTurn" + a).value)); };
+$("fitApply").onclick = () => { $("fitDlg").close(); if (FIT.custom) return refitCustom(); if ($("fitRev").value !== FIT.rev) return setRevision($("fitRev").value); refit(FIT.ldraw, FIT.stem, ["X", "Y", "Z"].map((a) => +$("fitTurn" + a).value), FIT.uv); };
 $("fitAuto").onclick = () => refit(null, null);
 
 // A custom part's LDraw part and, when another was picked, its mesh (releases #53)
@@ -3230,16 +3285,16 @@ async function refitCustom() {
     onPart();
   } catch (e) { $("err").textContent = e.message; }
 }
-async function refit(ldraw, stem, turn = [0, 0, 0]) {
+async function refit(ldraw, stem, turn = [0, 0, 0], uv = null) {
   const p = currentPart();
   if (!p.fit || p.custom) return;
   const title = turn.some(Boolean) && ldraw !== "original" ? "Fitting the turned part"
     : ldraw === "original" ? "Building the part from its original geometry"
     : ldraw ? `Fitting the print to ${ldraw.replace(/\.dat$/i, "")}.dat`
-      : stem ? `Fitting the print to the geometry of ${stem}` : "Fitting the part automatically";
+      : stem ? `Fitting the print to the geometry of ${stem}` : uv ? "Fitting the print with the chosen texture layout" : "Fitting the part automatically";
   try {
     // no cancel: the choice is saved before the fit, and the part shown must be the one fitted to it
-    const j = await fitJob("/api/autopart/override", { design: p.design, ldraw, stem, turn, image: S.image }, title,
+    const j = await fitJob("/api/autopart/override", { design: p.design, ldraw, stem, turn, uv, image: S.image }, title,
       { cancel: false, hint: "Fitted once for this choice: switching back to it later is instant." });
     S.parts[S.parts.findIndex((x) => x.design === p.design)] = j.part;
     const o = [...$("part").options].find((o) => o.value === p.design);
@@ -7963,12 +8018,13 @@ function layout3d() {
 async function loadOriginal() {
   const img = S.image, p = currentPart(), slot = asmOn() ? activeSlot() : null;
   const sides = Object.fromEntries(Object.entries(S.sides).map(([f, v]) => [f, v.image]));
-  const key = img + "|" + (p.custom ? p.design + JSON.stringify(sides) : "") + "|" + slot + "|" + (p.part || "");
+  const projection = isHead() ? $("projection").value : "lego";
+  const key = img + "|" + (p.custom ? p.design + JSON.stringify(sides) : "") + "|" + slot + "|" + (p.part || "") + "|" + projection;
   if (V.origFor === key) return;
   const seq = ++V.origSeq;
   V.orig = null; V.origFor = key; layout3d();
   let d;
-  try { d = await api("/api/original3d", { image: img, design: p.custom ? p.design : null, sides, slot }); }
+  try { d = await api("/api/original3d", { image: img, design: p.custom ? p.design : null, sides, slot, projection }); }
   catch (e) { d = { available: false, reason: e.message }; }
   if (seq !== V.origSeq) return;
   V.orig = d; layout3d(); buildOrig();

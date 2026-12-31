@@ -111,7 +111,7 @@ def test_override_is_part_of_the_cache_key(settings, monkeypatch):
         assert cache["key"]["override"] is None
         assert "No LDraw part" in autoparts.fit_report(design)["reason"]
         assert autoparts.set_override(design, autoparts.ORIGINAL)
-        assert autoparts.overrides() == {design: {"ldraw": "original", "stem": None, "turn": (0, 0, 0)}}
+        assert autoparts.overrides() == {design: {"ldraw": "original", "stem": None, "turn": (0, 0, 0), "uv": None}}
         assert autoparts.fit_report(design)["override"] == "original"
         assert autoparts.set_override(design, None)
         assert autoparts.overrides() == {} and autoparts.fit_report(design)["override"] is None
@@ -123,8 +123,8 @@ def test_overrides_read_the_shape_saved_before_the_obj_could_be_chosen(settings)
     (settings / "autoparts").mkdir()
     (settings / "autoparts" / "overrides.json").write_text(
         '{"11000001": "3005", "11000002": {"ldraw": null, "stem": "ldd-3626"}, "11000003": ""}')
-    assert autoparts.overrides() == {"11000001": {"ldraw": "3005", "stem": None, "turn": (0, 0, 0)},
-                                     "11000002": {"ldraw": None, "stem": "ldd-3626", "turn": (0, 0, 0)}}
+    assert autoparts.overrides() == {"11000001": {"ldraw": "3005", "stem": None, "turn": (0, 0, 0), "uv": None},
+                                     "11000002": {"ldraw": None, "stem": "ldd-3626", "turn": (0, 0, 0), "uv": None}}
 
 
 def test_obj_sources_labels_every_folder_and_prefers_the_settings_one(settings):
@@ -168,7 +168,7 @@ def test_a_turn_is_kept_and_refits_the_part(settings, monkeypatch):
         autoparts.ensure(design, {"Front": "1_0_VME_x_Front_1.png"})
         spec = autoparts.set_override(design, None, None, [1, 0, 7])
         assert spec.turn == (1, 0, 3)
-        assert autoparts.overrides() == {design: {"ldraw": None, "stem": None, "turn": (1, 0, 3)}}
+        assert autoparts.overrides() == {design: {"ldraw": None, "stem": None, "turn": (1, 0, 3), "uv": None}}
         assert autoparts.fit_report(design)["turn"] == [1, 0, 3]
         cache = json.loads((settings / "autoparts" / f"{design}.json").read_text())
         assert cache["key"]["turn"] == [1, 0, 3] and cache["spec"]["turn"] == [1, 0, 3]

@@ -383,3 +383,27 @@ def test_a_print_lying_on_another_keeps_its_triangles():
     data = {"3005": e}
     count = lambda faces: len([l for l in lego_parts.base_lines("3005", faces, data) if l[:2] in ("3 ", "4 ")])
     assert count({"paint"}) == count({"front"}) == count({"front", "paint"}) < count(set())
+
+
+def test_a_long_narrow_facet_ending_at_the_parts_side_takes_its_print(monkeypatch):
+    """Releases #91, #92: LEGO's face lies a little inside LDraw's, so the facet's corners are nearer the
+    walls round it, which face away. Its middle lies on the print."""
+    from types import SimpleNamespace
+    from tex2ldraw import ldraw_lib
+    from tex2ldraw.geomdump import FaceMesh
+    def box(z):  # 100 x 10, its front at z and its walls from there back to 20
+        c = np.array([[x, y, d] for d in (z, 20.0) for x, y in ((-50, 0), (50, 0), (50, 10), (-50, 10))], float)
+        t = []
+        for q in ((0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)):
+            t += [c[[q[0], q[1], q[2]]], c[[q[0], q[2], q[3]]]]
+        return np.array(t)
+    lego, ldraw = box(0.4), box(0.0)
+    walls = box(0.0)[4:]  # LEGO's walls reach the edge its front is rounded off at
+    lego = np.concatenate([lego[:4], walls])
+    monkeypatch.setattr(ldraw_lib, "flatten_part", lambda name: SimpleNamespace(tris=ldraw))
+    monkeypatch.setattr(lego_parts, "protected", lambda part, tri: False)
+    uv = np.tile([[0.0, 0], [1, 0], [1, 1]], (len(lego), 1, 1))
+    spec = SimpleNamespace(part="box", faces=(("Paint", "Shell"),))
+    *_, judge = lego_parts.judging(spec, {"Shell": FaceMesh(lego, uv)})
+    assert [judge(t, lego_parts.AGREE) for t in ldraw[:2]] == ["Paint", "Paint"]
+    assert judge(ldraw[0][::-1], lego_parts.AGREE) is None  # turned the other way it takes none

@@ -433,6 +433,13 @@ class App:
         """The mesh revisions a print can be put on, for Change fit ({image}: revisions.listing)."""
         return revisions.listing(q.get("image", [""])[0])
 
+    def api_layouts(self, body):
+        """The texture layouts a print can be on, the best match first ({image, design}, "all": on every
+        revision of the mesh: revisions.layouts)."""
+        if body.get("job"):
+            return self._progress_job(lambda: self.api_layouts({**body, "job": False}))
+        return {"layouts": revisions.layouts(os.path.basename(body["image"]), body["design"], bool(body.get("all")))}
+
     def _fit_later(self, files) -> None:
         """Fit the designs of newly imported textures in the background, so they open at once."""
         # by design, or the file where its mesh revision is not looked up yet
@@ -532,7 +539,7 @@ class App:
         if design not in self._faces:
             raise FileNotFoundError(f"no textures for design {design}")
         autoparts.ensure(design, self._faces[design])  # its faces, in case it was never opened
-        if not autoparts.set_override(design, body.get("ldraw"), body.get("stem"), body.get("turn")):
+        if not autoparts.set_override(design, body.get("ldraw"), body.get("stem"), body.get("turn"), body.get("uv")):
             raise FileNotFoundError(f"no original geom OBJ for design {design}")
         with self._lock:
             self._cache.clear()
@@ -3754,6 +3761,9 @@ class App:
             if k.startswith("VME_") and not tex:
                 continue  # other decorations' surfaces (and other moulds' variants): the shell covers them
             uvs = o.uvs1 if k.lower() in second and o.uvs1 is not None else o.uvs
+            if tex and k.startswith(("VME_11003626_2DP_Front", "VME_11003626_2DP_Back")):
+                uvs = surfaces.head_uvs(uvs, surfaces.HEAD_LAYOUTS.get(body.get("projection"),
+                                                                       surfaces.wide_head(self.image_path(tex))))
             out.append({"name": k, "tris": np.round(move(o.tris), 3).ravel().tolist(),
                         "uvs": np.round(uvs, 5).ravel().tolist(), "texture": tex,
                         **({"color": regions[k]} if k in regions else {})})
@@ -3915,7 +3925,7 @@ def make_handler(app: App):
                      "/api/upload": app.api_upload, "/api/preview3d": app.api_preview3d,
                      "/api/assembly3d": app.api_assembly3d, "/api/project/assembly": app.api_project_assembly,
                      "/api/original3d": app.api_original3d, "/api/autopart": app.api_autopart,
-                     "/api/autopart/override": app.api_autopart_override,
+                     "/api/autopart/override": app.api_autopart_override, "/api/autopart/layouts": app.api_layouts,
                      "/api/custom/inspect": app.api_custom_inspect, "/api/custom/add": app.api_custom_add, "/api/custom/refit": app.api_custom_refit,
                      "/api/settings": app.api_save_settings, "/api/update/open": app.api_update_open, "/api/update/install": app.api_update_install, "/api/update/auto": app.api_update_auto, "/api/pick-folder": app.api_pick_folder,
                      "/api/unofficial/update": app.api_unofficial_update,
