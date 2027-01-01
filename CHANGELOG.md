@@ -4,6 +4,27 @@ Each release's section is its release note: the release workflow puts the sectio
 for the version in `pyproject.toml` on the Releases page, and stops when there is none. Write it for the people
 downloading the app.
 
+## Unreleased
+
+- New: a right-click menu in **Vectors** and on the part in **Edit in 3D**. It has the tools that suit what is under the mouse, with their keys: a point, several points, a line or an area. Dragging with the right button still pans.
+- New: **Alt-click** a line to select all of it at once, and Ctrl/Cmd+Alt-click to add another. Clicking twice still does it, but two quick clicks also count as a double-click, which adds a point.
+- New: press **I** to add a point on the line under the mouse. Double-click still does too, and now selects only the new point, so Delete takes the point and not the whole line.
+- New: **Fit by hand…** in **Change fit…**, for a part the app can't line up by itself, or lines up wrong. You see the LDraw part and LEGO's model of it in 3D. Drag an arrow or type to move LEGO's model, turn it 90° at a time, and **Snap into place** lines it up exactly from there. You do it once per part: it counts for every print on it and for sticker shortcuts, and **Automatic** takes it back. A sticker whose part fits badly offers the same.
+- Fixed: stickers in 71460 and other sets stayed *Not stuck on any part* when their sheet was fetched with a version before 0.38.2. The app now finds their parts by itself when you open one.
+- Sticker shortcuts now go by the LDraw part and the turn chosen in **Change fit…**.
+- Fixed: in a set with stickers, the other prints of a part built from LEGO's own shape were not found, so they did not share its base.
+- Fixed: on the Mac, the text of the folded **Part** and **Minifig** tabs in 3D stuck out of its frame.
+- Fixed: the face came out too large on heads with one of LEGO's oldest prints, as 3626cpr3062, and **Older head layout** did not help ([#110](https://github.com/fhareide/tex2ldraw/issues/110)). There is a third, even older layout. The app now finds it by itself, and **Projection** has it as **Oldest head layout**. If you picked another layout or scaled the print by hand to make it fit, set **Projection** back to **Original projection** and the scale to what it was.
+- Fixed: sticker shortcuts failed with *no OBJ of part …* until you fetched each part by hand, as in 71460 ([#111](https://github.com/fhareide/tex2ldraw/issues/111)). The app now fetches the parts the stickers are on when it needs them, and the inverted tile 11203 is no longer turned down as a bad fit.
+- Merging points now leaves the merged point selected, so you can move it right away ([#106](https://github.com/fhareide/tex2ldraw/issues/106)).
+- Fixed: heads got conditional lines that the primitives in their plain areas already have, and more of them on one side than on the other ([#103](https://github.com/fhareide/tex2ldraw/issues/103)).
+- Fixed: a print you opened for the first time got the settings of the print before it: outlines, primitives, font, main colour, and even the keywords and history lines. It now starts with the default settings ([#99](https://github.com/fhareide/tex2ldraw/issues/99)). Parts you have worked on still open as you left them.
+- The colour list is grouped by material, like LDraw's own colour file: solid, transparent, pearlescent, metallic, fabric and so on, instead of one long list by number ([#95](https://github.com/fhareide/tex2ldraw/issues/95)). You can search for a material too.
+- Fixed: searching for one print in **Add a part**, as 3068bpr0019, showed the picture of another print of that part in the list on the left. It now shows the print you searched for ([#98](https://github.com/fhareide/tex2ldraw/issues/98)).
+- Your work folder is now called `Documents/Tex2LDraw`, like the app, and no longer `tex2ldraw` ([#100](https://github.com/fhareide/tex2ldraw/issues/100)). On Windows and Mac the folder you have gets the new name at the first start, with everything in it, and programs that use the old name still find it. On Linux, where the two names are different folders, the one you have stays as it is.
+- Fixed: on Windows the app did not start from a folder it can't write to, such as one under `C:\Program Files`, unless you ran it as administrator ([#96](https://github.com/fhareide/tex2ldraw/issues/96)). It now starts there as usual. It can't update itself in such a folder, so there you download new versions yourself.
+- New on Windows: a splash screen shows as soon as you open the app, with the logo going from pixels to sharp while the app gets ready, which can take several seconds ([#68](https://github.com/fhareide/tex2ldraw/issues/68)). It goes away when the window opens.
+
 ## 0.39.0
 
 **The new layout for Prints is now on for everyone.** The old one will be discontinued soon. Until then you can tick **Use the old layout in Prints** in Settings; if you tried the new layout before and turned it off, you still have the old one. The **Parts** tab is not in the new layout: LDraw Part Studio opens plain parts instead. Tell us in an [issue](https://github.com/fhareide/tex2ldraw/issues) what keeps you on the old one.

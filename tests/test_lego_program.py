@@ -138,6 +138,32 @@ def test_killed_while_asked(ran, indexed):
         lego.crawl(["111", "222", "333"] * 3000, *indexed, 0, (0, 0), step)
 
 
+@pytest.mark.parametrize("deaths", [1, 2])
+def test_asked_once_more_when_it_crashed(tmp_path, deaths):
+    """LEGO's unpacker can take the program down: the request is made once more, and no more than that."""
+    (tmp_path / "program.py").write_text(f"""
+import json, os, sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if m["method"] != "hello":
+        with open({str(tmp_path / "log")!r}, "a") as f:
+            f.write("x")
+        if os.path.getsize({str(tmp_path / "log")!r}) <= {deaths}:
+            os._exit(1)
+    print(json.dumps({{"id": m["id"], "result": {{"protocol": {lego_program.wire.PROTOCOL}}}}}), flush=True)
+""")
+    p = lego_program.Program([sys.executable, str(tmp_path / "program.py")])
+    try:
+        if deaths == 1:
+            assert p.ask("anything", {})
+        else:
+            with pytest.raises(lego_program.Stopped):
+                p.ask("anything", {})
+        assert (tmp_path / "log").read_text() == "xx"
+    finally:
+        p.close()
+
+
 def test_a_program_that_is_not_one(monkeypatch, tmp_path):
     for cmd in (f'"{sys.executable}" -c "print(1)"', str(tmp_path / "missing")):
         monkeypatch.setenv("TEX2LDRAW_LEGO_BRIDGE", cmd)

@@ -143,6 +143,9 @@ def test_a_project_part_follows_its_print(app, tmp_path):
     item = app.api_project()["project"]["items"][0]
     assert item["design"] == f"{DESIGN}-revc" and item["key"] == f"1000003_0_{DESIGN}"
     assert [f["stem"] for f in app.api_families()["families"]] == ["99999-revc"]
+    # a sticker in the same project has no mould, and is no reason to lose the others' family
+    app.project.add_textures(["102953_3.png"], {"element": "6455653", "name": "Sticker 3", "design": "sticker-6455653"})
+    assert [f["stem"] for f in app.api_families()["families"]] == ["99999-revc"]
 
 
 def test_review_reads_the_revision_a_print_is_for(app, monkeypatch, tmp_path):

@@ -564,10 +564,30 @@ def _head_front_lines() -> np.ndarray:
         return np.zeros((0, 4, 3))
 
 
+def _fold_drawn(line: np.ndarray, have: np.ndarray, near: float = 0.02, turn: float = 1.0) -> bool:
+    """Whether the lines of have draw this conditional line's fold: they run along the same edge and
+    have a face in the direction of each of its two. The control points themselves may differ: any
+    point of a flat face does, and a primitive ends in half a fold (its own face and the tangent),
+    which the primitive beside it completes."""
+    if not len(have):
+        return False
+    a, b = line[:2]
+    ends = have[:, :2]
+    on = have[np.minimum(np.abs(ends - (a, b)).max((1, 2)), np.abs(ends - (b, a)).max((1, 2))) < near]
+    along = (b - a) / max(np.linalg.norm(b - a), 1e-9)
+
+    def faces(p):  # from the edge out to the points, square to it
+        d = p - a
+        d = d - (d @ along)[..., None] * along
+        return d / np.maximum(np.linalg.norm(d, axis=-1, keepdims=True), 1e-9)
+    return bool(len(on)) and bool(((faces(on[:, 2:]).reshape(-1, 3) @ faces(line[2:]).T).max(0)
+                                   > np.cos(np.radians(turn))).all())
+
+
 def head_lines(sides: set[str], lines: list[str], half: list[str] = (), digits: int | None = None) -> list[str]:
     """The plain head's conditional lines under the printed sides, whole as the plain head has
-    them and whatever the print's shapes are, without those that lines (the rest of the head:
-    its subparts and the primitives of plain areas) have already. half: the lines of a subpart
+    them and whatever the print's shapes are, without the folds that lines (the rest of the head:
+    its subparts and the primitives of plain areas) draw already. half: the lines of a subpart
     the head draws twice, the second time mirrored."""
     from . import ldraw_lib
     from .ldraw_out import _fmt, resolve_digits
@@ -582,8 +602,7 @@ def head_lines(sides: set[str], lines: list[str], half: list[str] = (), digits: 
     have = np.concatenate([have, twice, twice * (-1, 1, 1)])
     digits, out = resolve_digits(digits), []
     for line in np.concatenate(want):
-        turned = [line[list(p)] for p in ((0, 1, 2, 3), (1, 0, 2, 3), (0, 1, 3, 2), (1, 0, 3, 2))]
-        if len(have) and min(np.abs(have - t).max((1, 2)).min() for t in turned) < 0.02:
+        if _fold_drawn(line, have):
             continue
         have = np.concatenate([have, line[None]])  # both sides have the lines where they meet
         out.append("5 24 " + " ".join(_fmt(v, digits) for v in line.ravel()))
@@ -733,23 +752,54 @@ _COLS, _COLS_WIDE = (6.0, 128.0, 256.0, 384.0, 506.0), (1.0, 128.0, 256.0, 384.0
 LEGO_HEAD_WIDE = HeadMapping(cu=256.0, su=12.505, cv=39.0, sv=20.43, model="arc", rows=tuple(zip(_HEAD_Y, _ROWS_WIDE)))
 
 
-def wide_head(texture_path: str | None) -> bool:
-    """A head texture in LEGO's newer layout, by its shape: twice as wide as high. The mould's revision
-    does not tell: a set can name an older mould with a print drawn again since."""
-    from PIL import Image
+# The oldest meshes (revision E) have the face fill the picture: the older layout 1.478 times as large, so the
+# picture ends before the head's sides do (releases #110).
+_FULL = 1.4778
+_full_row, _full_col = (lambda v: -7.3 + (v - 84.5) * _FULL), (lambda u: 256 + (u - 256) * _FULL)
+_ROWS_FULL, _COLS_FULL = tuple(map(_full_row, _ROWS)), tuple(map(_full_col, _COLS))
+LEGO_HEAD_FULL = HeadMapping(cu=256.0, su=LEGO_HEAD.su * _FULL, cv=_full_row(LEGO_HEAD.cv), sv=LEGO_HEAD.sv * _FULL, model="arc")
+_HEADS = {"old": (LEGO_HEAD, _ROWS, _COLS), "wide": (LEGO_HEAD_WIDE, _ROWS_WIDE, _COLS_WIDE), "full": (LEGO_HEAD_FULL, _ROWS_FULL, _COLS_FULL)}
+
+
+def head_layout(texture_path: str | None) -> str:
+    """Which of LEGO's three layouts a head texture is in: "full" when the print goes where the others have nothing
+    of the head, on this side of it or the other; "wide", the newest, when the picture is twice as wide as high;
+    else "old". The mould's revision does not tell: a set can name an older mould with a print drawn again since,
+    and 1006063 has its first revision in "full" and its second in "old" on the same mould."""
+    path = str(texture_path or "")
     try:
-        with Image.open(texture_path) as im:
-            return im.width == 2 * im.height
-    except (OSError, ValueError, AttributeError, TypeError):
-        return False
+        stamp = os.path.getmtime(path)
+    except OSError:
+        return "old"
+    return _head_layout(path, stamp)
 
 
-def head_uvs(uvs: np.ndarray, wide: bool) -> np.ndarray:
+@lru_cache(maxsize=512)
+def _head_layout(path: str, _stamp: float) -> str:
+    from PIL import Image
+    folder, name = os.path.split(path)
+    other = name.replace("_Front_", "_Back_") if "_Front_" in name else name.replace("_Back_", "_Front_")
+    try:
+        with Image.open(path) as im:
+            wide = im.width == 2 * im.height
+        for p in dict.fromkeys((path, os.path.join(folder, other))):
+            if os.path.isfile(p):
+                with Image.open(p) as im:
+                    a = np.asarray(im.convert("RGBA").resize((512, 512)))[..., 3] > 128
+                if a[:45].sum() + a[468:].sum() > 200 and not a.all():  # a picture without transparency tells nothing
+                    return "full"
+    except (OSError, ValueError):
+        return "old"
+    return "wide" if wide else "old"
+
+
+def head_uvs(uvs: np.ndarray, layout: str) -> np.ndarray:
     """A head mesh's print UVs in the layout of the texture shown on it, whichever revision the mesh is."""
     top = (1 - uvs[..., 1].max()) * 512
-    if (top < (_ROWS[0] + _ROWS_WIDE[0]) / 2) == wide:
+    mesh = min(_HEADS, key=lambda k: abs(_HEADS[k][1][0] - top))
+    if mesh == layout:
         return uvs
-    (r0, c0), (r1, c1) = ((_ROWS, _COLS), (_ROWS_WIDE, _COLS_WIDE))[::1 if wide else -1]
+    (_, r0, c0), (_, r1, c1) = _HEADS[mesh], _HEADS[layout]
     return np.stack([np.interp(uvs[..., 0] * 512, c0, c1) / 512, 1 - np.interp((1 - uvs[..., 1]) * 512, r0, r1) / 512], -1)
 
 
@@ -758,8 +808,8 @@ LEGO_TORSO = {
     "back": np.array([[-13.5555, 0.0491, 255.5134], [0.0538, 15.8783, 1.3524]]),
 }
 PROJECTIONS = ("lego", "classic", "geomdump")
-# a head's texture layout by the user's choice, where its shape does not tell (wide_head); "lego" on other parts
-HEAD_LAYOUTS = {"lego-old": False, "lego-new": True}
+# a head's texture layout by the user's choice, where the app takes the wrong one (head_layout); "lego" on other parts
+HEAD_LAYOUTS = {"lego-old": "old", "lego-new": "wide", "lego-full": "full"}
 
 
 def surface_for(name: str, texture_path: str | None = None, *, projection: str = "lego",
@@ -770,10 +820,12 @@ def surface_for(name: str, texture_path: str | None = None, *, projection: str =
     kind, side = name.split("-")
     if kind in lego_parts.BY_KIND:
         return _lego_part_surface(kind, side, "lego" if projection in HEAD_LAYOUTS else projection, together)
-    wide = kind == "head" and projection != "classic" and HEAD_LAYOUTS.get(projection, wide_head(texture_path))
+    layout = "old"
+    if kind == "head" and projection != "classic":
+        layout = HEAD_LAYOUTS.get(projection) or head_layout(texture_path)
     if projection in HEAD_LAYOUTS:
         projection = "lego"
-    if projection == "geomdump" and texture_path and not wide:
+    if projection == "geomdump" and texture_path and layout == "old":
         from . import config
         ref = texture_object(os.path.basename(texture_path))
         root = geomdump or config.geomdump_dir()
@@ -783,9 +835,9 @@ def surface_for(name: str, texture_path: str | None = None, *, projection: str =
             label = f"Original geom UVs ({ref[1]}, fit residual {res:.1f} px)"
             return head(side, mapping, label=label) if kind == "head" else torso(side, mapping=mapping, label=label)
         projection = "lego"  # no dump for this texture
-    if projection == "lego" or wide:
-        label = "Original projection"
-        return head(side, LEGO_HEAD_WIDE if wide else LEGO_HEAD, label=label) if kind == "head" else torso(side, mapping=LEGO_TORSO[side], label=label)
+    if projection == "lego" or layout != "old":
+        label = "Original projection" + {"old": "", "wide": ", newer head layout", "full": ", oldest head layout"}[layout]
+        return head(side, _HEADS[layout][0], label=label) if kind == "head" else torso(side, mapping=LEGO_TORSO[side], label=label)
     return SURFACES[name]()
 
 

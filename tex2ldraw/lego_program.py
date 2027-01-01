@@ -74,7 +74,7 @@ class Program:
 
     def __init__(self, argv: list[str]):
         self.argv = argv
-        self._start_lock, self._lock = threading.Lock(), threading.Lock()
+        self._start_lock, self._lock, self._again = threading.Lock(), threading.Lock(), threading.Lock()
         self._proc: subprocess.Popen | None = None
         self._waiting: dict[int, queue.SimpleQueue] = {}
         self._ids = itertools.count(1)
@@ -107,7 +107,12 @@ class Program:
             return proc
 
     def ask(self, method: str, args: dict, events: dict | None = None, cancelled=None):
-        return wire.decode(method, self._ask(self.start(), method, args, events, cancelled))
+        try:
+            got = self._ask(self.start(), method, args, events, cancelled)
+        except Stopped:  # it can crash when it unpacks two models at once, and that stops every request it has
+            with self._again:  # so once more, one at a time; it only reads, so asking twice does no harm
+                got = self._ask(self.start(), method, args, events, cancelled)
+        return wire.decode(method, got)
 
     def _ask(self, proc, method, args, events=None, cancelled=None, timeout=None):
         ident, box = next(self._ids), queue.SimpleQueue()

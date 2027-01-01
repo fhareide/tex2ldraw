@@ -135,14 +135,24 @@ def obj_sources(root: str | None = None) -> dict[str, tuple[str, str]]:
 
 def part_mesh(design: str, ldraw_part: str, root: str | None = None, search: bool = False,
               tilt_x: float = 0.0, mirror_x: bool = False, turn: tuple = (0, 0, 0)) -> tuple[dict[str, FaceMesh], float]:
-    return _part_mesh(design, ldraw_part, root or config.geomdump_dir(), search, tilt_x, mirror_x, tuple(turn))
+    root = root or config.geomdump_dir()
+    return _part_mesh(design, ldraw_part, root, search, tilt_x, mirror_x, tuple(turn), _by_hand(design, ldraw_part, root, tilt_x, mirror_x))
+
+
+def _by_hand(design: str, ldraw_part: str, root: str, tilt_x: float = 0.0, mirror_x: bool = False) -> tuple | None:
+    """Where the user put the OBJ on the LDraw part (handfit.place), None: lined up automatically."""
+    if tilt_x or mirror_x:  # the arms: LEGO's OBJ is posed first, and has its own fixed fit
+        return None
+    from . import handfit
+    return handfit.place(design, ldraw_part, root)
 
 
 def part_fit(design: str, ldraw_part: str, root: str | None = None,
              search: bool = False) -> tuple[np.ndarray, np.ndarray, float]:
     """(R, t, residual LDU) of the fit part_mesh makes: a point of the OBJ as load_obj reads
     it (LDU, LDraw axes) lands on the LDraw part at p @ R.T + t."""
-    _, R, t, res = _fit(design, ldraw_part, root or config.geomdump_dir(), search, 0.0, False, (0, 0, 0))
+    root = root or config.geomdump_dir()
+    _, R, t, res = _fit(design, ldraw_part, root, search, 0.0, False, (0, 0, 0), _by_hand(design, ldraw_part, root))
     return R, t, res
 
 
@@ -157,15 +167,15 @@ def aligned(design: str, ldraw_part: str, root: str | None = None, search: bool 
 
 @lru_cache(maxsize=64)
 def _part_mesh(design: str, ldraw_part: str, root: str, search: bool,
-               tilt_x: float, mirror_x: bool, turn: tuple) -> tuple[dict[str, FaceMesh], float]:
+               tilt_x: float, mirror_x: bool, turn: tuple, hand: tuple | None) -> tuple[dict[str, FaceMesh], float]:
     _ALIGNED.add((design, ldraw_part, root, search, tilt_x, mirror_x, turn))
-    objs, R, t, res = _fit(design, ldraw_part, root, search, tilt_x, mirror_x, turn)
+    objs, R, t, res = _fit(design, ldraw_part, root, search, tilt_x, mirror_x, turn, hand)
     return {k: m.moved(m.tris @ R.T + t) for k, m in objs.items()}, res
 
 
 @lru_cache(maxsize=64)
 def _fit(design: str, ldraw_part: str, root: str, search: bool,
-         tilt_x: float, mirror_x: bool, turn: tuple) -> tuple[dict[str, FaceMesh], np.ndarray, np.ndarray, float]:
+         tilt_x: float, mirror_x: bool, turn: tuple, hand: tuple | None = None) -> tuple[dict[str, FaceMesh], np.ndarray, np.ndarray, float]:
     """The OBJ's objects (posed) and the fit moving them into the LDraw part's frame:
     (objects, R, t, residual LDU), p -> p @ R.T + t.
 
@@ -175,14 +185,23 @@ def _fit(design: str, ldraw_part: str, root: str, search: bool,
     torso has more neck), started with the bounding boxes centred. When that
     fits badly, other starts (bounding-box corners lined up, and the part a
     quarter turn round about Y, as a few LDraw parts are) are searched;
-    `search` takes the best of those regardless.
+    `search` takes the best of those regardless. hand: the user's own place (handfit), taken as it is.
     """
     objs, shell, target, ld = _prepared(design, ldraw_part, root, tilt_x, mirror_x, turn)
     # Bounding-box centres lined up, then ICP.
     sample = shell[:: max(1, len(shell) // 600)]
+    if hand is not None:  # a place of the OBJ as it is read, so before the turn it is posed with here
+        R, t = np.array(hand[0], float) @ quarter_turns(turn).T, np.array(hand[1], float)
+        return objs, R, t, _lies_off(sample @ R.T, target, shell @ R.T, t)
     with progress.share(0.0, 0.1):
         t = _slid(sample, target, shell, ld)
         res = _residual(sample, target, t)
+    if res > 0.5 and not search and (own := _with_studs(shell, ldraw_part, ld)) is not None:
+        t2 = _slid(sample, own, shell, own.tris.reshape(-1, 3))
+        t2[1] = ld[:, 1].max() - shell[:, 1].max()  # by the underside: LEGO's studs are higher than LDraw's
+        res2 = _residual(sample, own, t2)
+        if res2 <= 0.5:
+            return objs, np.eye(3), t2, res2
     R = np.eye(3)
     if res > 0.5 or search:
         with progress.share(0.1, 1.0, f"Trying other ways to line it up with {ldraw_part}"):
@@ -281,16 +300,21 @@ def _out_share(tris: np.ndarray, target: FaceMesh, R: np.ndarray, t: np.ndarray,
     """The share of the triangles' surface, placed at p @ R.T + t, that is more than OUT_DIST from the
     target: told from n points spread evenly over it, as a big triangle's middle says nothing of
     its corners (_off_share)."""
+    p = spread(tris, n) @ R.T + t
+    return float((np.linalg.norm(_closest_points(p, target) - p, axis=1) > OUT_DIST).mean()) if len(p) else 0.0
+
+
+def spread(tris: np.ndarray, n: int) -> np.ndarray:
+    """n points spread evenly over a surface; none when it has no area."""
     area = np.linalg.norm(np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]), axis=1)
     if not area.sum():
-        return 0.0
+        return np.zeros((0, 3))
     k = np.arange(n)
     T = tris[np.minimum(np.searchsorted(np.cumsum(area) / area.sum(), (k + 0.5) / n), len(tris) - 1)]
     u, v = (k * 0.754877666) % 1, (k * 0.569840291) % 1  # an even spread over the unit square
     far = u + v > 1
     u[far], v[far] = 1 - u[far], 1 - v[far]
-    p = (T[:, 0] + u[:, None] * (T[:, 1] - T[:, 0]) + v[:, None] * (T[:, 2] - T[:, 0])) @ R.T + t
-    return float((np.linalg.norm(_closest_points(p, target) - p, axis=1) > OUT_DIST).mean())
+    return T[:, 0] + u[:, None] * (T[:, 1] - T[:, 0]) + v[:, None] * (T[:, 2] - T[:, 0])
 
 
 @lru_cache(maxsize=16)
@@ -313,6 +337,20 @@ def quarter_turns(turn) -> np.ndarray:
         Q[i, i], Q[i, j], Q[j, i], Q[j, j] = c, -s_, s_, c
         R = Q @ R
     return R
+
+
+def _with_studs(shell: np.ndarray, ldraw_part: str, ld: np.ndarray) -> FaceMesh | None:
+    """The LDraw part with its studs on, when the OBJ's plain part is as large as that and not as without
+    them: LEGO's inverted tile 11203 has its studs in the shell, and most of its points are on them
+    (releases #111). Else None: a part without studs of its own must not be fitted against LDraw's.
+    ld: the LDraw part's points without its studs."""
+    size = np.ptp(shell, axis=0)
+    if np.abs(size - np.ptp(ld, axis=0)).max() < 2:
+        return None
+    tris = flatten_part(ldraw_part).tris
+    if not len(tris) or np.abs(size - np.ptp(tris.reshape(-1, 3), axis=0)).max() > 1:
+        return None
+    return FaceMesh(tris, np.zeros((len(tris), 3, 2)))
 
 
 def _prepared(design: str, ldraw_part: str, root: str, tilt_x: float, mirror_x: bool, turn: tuple = (0, 0, 0)):

@@ -549,6 +549,7 @@ class HostFit:
     t: np.ndarray
     residual: float
     reason: str
+    tried: str = ""     # the LDraw part that came nearest when none fits: the one to place it on by hand
 
 
 def _other_numbers(design: str) -> list[str]:
@@ -561,15 +562,27 @@ def _other_numbers(design: str) -> list[str]:
 
 
 @lru_cache(maxsize=128)
-def _host_fit(design: str, root: str, stamp) -> HostFit:
-    from . import autoparts, geomdump
+def _host_fit(design: str, root: str, stamp, picked: str | None = None, turn: tuple = (0, 0, 0)) -> HostFit:
+    """picked, turn: the LDraw part and the quarter turns the user chose for the mould in Change fit."""
+    from . import autoparts, geomdump, handfit
 
-    def none(why, res=float("inf")):
-        return HostFit(design, None, np.eye(3), np.zeros(3), res, why)
+    def none(why, res=float("inf"), tried=""):
+        return HostFit(design, None, np.eye(3), np.zeros(3), res, why, tried)
     if stamp is None:
-        return none(f"no OBJ of part {design} (fetch the sheet again to get it)")
+        return none(f"no OBJ of part {design} (it could not be fetched from the Builder app; try again in a few minutes)")
+    hands = handfit.for_mesh(design)
+    part = picked if picked in hands else next(iter(hands), None) if not picked else None
+    if part:  # placed by hand: as it is, however well the two shapes agree
+        try:
+            R, t, res = geomdump.part_fit(design, part + ".dat", root)
+        except FileNotFoundError:
+            return none(f"{part}.dat, which part {design} was placed on by hand, is not in the LDraw library")
+        return HostFit(design, part, R, t, res, f"on {part}.dat (placed by hand)")
     best = None
-    for numbers in (lambda: [design], lambda: _other_numbers(design)):
+    if picked:
+        _, R, t, res = geomdump._fit(design, picked + ".dat", root, False, 0.0, False, turn)
+        best = (picked, R @ geomdump.quarter_turns(turn), t, res)
+    for numbers in () if picked else (lambda: [design], lambda: _other_numbers(design)):
         for part in autoparts.ldraw_candidates(*numbers()):
             try:
                 R, t, res = geomdump.part_fit(design, part + ".dat", root)
@@ -585,7 +598,7 @@ def _host_fit(design: str, root: str, stamp) -> HostFit:
         return none(f"no LDraw part for {design}")
     part, R, t, res = best
     if res > HOST_TOL:
-        return none(f"{part}.dat fits part {design} badly ({res:.2f} LDU)", res)
+        return none(f"{part}.dat fits part {design} badly ({res:.2f} LDU)", res, part)
     return HostFit(design, part, R, t, res, f"on {part}.dat (fit {res:.2f} LDU)")
 
 
@@ -594,7 +607,11 @@ def host_fit(design: str) -> HostFit:
     from . import config, geomdump
     root = config.geomdump_dir()
     path = geomdump.obj_path(design, root)
-    return _host_fit(design, root, (path, os.path.getmtime(path)) if path else None)
+    from . import autoparts, handfit, lego_parts
+    pins = next((o for d, o in autoparts.overrides().items() if d.isdigit() and lego_parts.design_number(d) == design), {})
+    picked = pins.get("ldraw") if pins.get("ldraw") != autoparts.ORIGINAL else None
+    stamp = (path, os.path.getmtime(path), json.dumps(handfit.for_mesh(design), sort_keys=True)) if path else None
+    return _host_fit(design, root, stamp, picked, tuple(pins.get("turn") or (0, 0, 0)) if picked else (0, 0, 0))
 
 
 def pose(placement: dict, fit: HostFit) -> tuple[np.ndarray, np.ndarray]:
@@ -1503,7 +1520,7 @@ def shortcut(group: list[tuple[StickerInfo, dict]], rename: dict[str, str] | Non
     design = group[0][1]["host"]
     fit = host_fit(design)
     if fit.part is None:
-        return {"error": fit.reason, "design": design}
+        return {"error": fit.reason, "design": design, "near": fit.tried}
     lines, names = [ref_line(*IDENTITY, fit.part + ".dat")], []
     for info, p in group:
         if p.get("flat", True) or not p.get("mesh"):
@@ -1602,7 +1619,7 @@ def extra_parts(info: StickerInfo, mesh_for, size: tuple[int, int], *, others: d
         for fname, p in formed_placements(info):
             fit = host_fit(p["host"])
             if fit.part is None:
-                out.append({"kind": "formed", "name": fname, "error": fit.reason})
+                out.append({"kind": "formed", "name": fname, "error": fit.reason, "stem": p["host"], "near": fit.tried})
                 continue
             res = mesh_for(formed_surface(info, p, fit, w, h, backs))
             tm, fpics = texmaps(fname, res) if texmaps else (None, [])
@@ -1615,7 +1632,8 @@ def extra_parts(info: StickerInfo, mesh_for, size: tuple[int, int], *, others: d
         rename = {info.name: name} if name and name != info.name else {}
         for sc in shortcuts(info, others, rename):
             if "error" in sc:
-                out.append({"kind": "shortcut", "error": f"part {sc['design']}: {sc['error']}"})
+                out.append({"kind": "shortcut", "error": f"part {sc['design']}: {sc['error']}", "stem": sc["design"],
+                            "near": sc.get("near", "")})
                 continue
             if not formed and any(n not in written and not os.path.isfile(os.path.join(out_dir, n))
                                   for n in sc["stickers"] if re.search(r"c\d\d\.dat$", n)):

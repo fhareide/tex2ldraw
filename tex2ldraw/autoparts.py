@@ -287,11 +287,12 @@ def check_stem(stem: str) -> str:
 
 
 def set_override(design: str, ldraw: str | None = None, stem: str | None = None,
-                 turn=NO_TURN, uv: str | None = None) -> PartSpec | None:
+                 turn=NO_TURN, uv: str | None = None, hand: dict | None = None) -> PartSpec | None:
     """Pin a design's fit and refit it. Both sides are set at once, so passing None for one
     puts that side back to automatic; ldraw ORIGINAL builds the part from the OBJ itself.
     turn: quarter turns about X, Y, Z of the OBJ before it is fitted (geomdump.quarter_turns).
-    uv: the mesh's UV set the prints are on, "0" or "1" (with_uv_set)."""
+    uv: the mesh's UV set the prints are on, "0" or "1" (with_uv_set).
+    hand: the place the user gave the OBJ on the LDraw part (handfit); None lines it up automatically."""
     ldraw = (ldraw or "").strip().removesuffix(".dat") or None
     stem = (stem or "").strip() or None
     turn, uv = _turn(turn), _uv(uv)
@@ -299,6 +300,12 @@ def set_override(design: str, ldraw: str | None = None, stem: str | None = None,
         check_ldraw(design, ldraw)
     if stem:
         check_stem(stem)
+    if hand and (not ldraw or ldraw == ORIGINAL):
+        raise ValueError("pick the LDraw part the mesh is placed on")
+    mesh = stem or obj_stem(design)
+    from . import handfit
+    if mesh:
+        handfit.keep(mesh, ldraw if hand else None, hand)
     o = overrides()
     if ldraw or stem or any(turn) or uv or without_rev(design) != design:
         o[design] = {"ldraw": ldraw, "stem": stem, **({"turn": list(turn)} if any(turn) else {}),
@@ -310,7 +317,19 @@ def set_override(design: str, ldraw: str | None = None, stem: str | None = None,
         json.dump(o, f, indent=1)
     with _lock:
         unregister(design)
+    if mesh:
+        refit_mesh(mesh, design)
     return ensure(design, _FACES.get(design, {}))
+
+
+def refit_mesh(stem: str, but: str | None = None) -> None:
+    """Fit again the other designs made from a mesh whose place by hand changed (a fit made with the
+    place it has now is taken from the cache)."""
+    for d in [d for d, s in lego_parts.BY_DESIGN.items() if s.dump == stem and d != but and not d.startswith("custom-")]:
+        if lego_parts.BY_DESIGN[d].part in lego_parts.AUTO:
+            with _lock:
+                unregister(d)
+            ensure(d, _FACES.get(d, {}))
 
 
 # A design in several shapes numbers them: VME_11217441_02_2DP_Front_1. A decoration has a print for each,
@@ -744,8 +763,10 @@ def ensure(design: str, faces: dict[str, str]) -> PartSpec | None:
         if not fobj:
             return None
         from .ldd import design_title
-        # a fit for each layout picked, so going back and forth between them costs one fit each
-        cache = os.path.join(cache_dir(), f"{design}{'.uv' + pinned['uv'] if pinned['uv'] else ''}.json")
+        from . import handfit
+        hands = handfit.for_mesh(stem)
+        # a fit for each layout picked, and one made by hand, so going back and forth between them costs one fit each
+        cache = os.path.join(cache_dir(), f"{design}{'.uv' + pinned['uv'] if pinned['uv'] else ''}{'.byhand' if hands else ''}.json")
         override = pinned["ldraw"]
         aliases = mould_numbers(design, stem)
         # the title is not in the key: it is no part of the fit, and Rebrickable may name
@@ -759,6 +780,8 @@ def ensure(design: str, faces: dict[str, str]) -> PartSpec | None:
             key["level"] = 1
         if any(pinned["turn"]):
             key["turn"] = list(pinned["turn"])
+        if hands:
+            key["hand"] = hands
         from . import bases
         if bases.stamp(stem):  # a frozen shared base cuts the cells along its patches
             key["base"] = bases.stamp(stem)
@@ -837,11 +860,14 @@ def fit_report(design: str) -> dict | None:
     fit = entry.get("fit", {})
     stem = fit.get("stem") or spec.dump
     source = obj_sources().get(stem, ("", ""))[0]
+    from . import handfit
     from .revisions import mesh_revision
     return {**fit, "original": bool(entry.get("original")), "stem": stem, "revision": mesh_revision(stem),
             "source": source, "source_name": SOURCES.get(source, ""),
             "stem_override": pins(design)["stem"],
             "turn": list(pins(design)["turn"]), "uv": pins(design)["uv"],
+            "hand": handfit.places().get(handfit._key(stem, lego_parts.real_part(spec.part),
+                                                      custom_root() if design.startswith("custom-") else None)),
             "coverage": {f: fd["coverage"] for f, fd in entry["faces"].items()}}
 
 
@@ -899,7 +925,7 @@ def add_custom(name: str, obj_text: str, faces: list[tuple[str, str]], ldraw: st
     return load_custom(parts[-1])
 
 
-def set_custom(name: str, ldraw: str | None, obj_text: str | None = None) -> PartSpec:
+def set_custom(name: str, ldraw: str | None, obj_text: str | None = None, hand: dict | None = None) -> PartSpec:
     """Change a custom part that is there: the LDraw part its print is cut into (None: the mesh
     itself), and, with obj_text, its mesh. The part keeps its name, so what was drawn on its
     prints stays with it (releases #53). The new mesh must have the objects the faces are on."""
@@ -921,6 +947,8 @@ def set_custom(name: str, ldraw: str | None, obj_text: str | None = None) -> Par
     p["ldraw"] = (ldraw or "").strip().removesuffix(".dat") or None
     if p["ldraw"] == ORIGINAL:
         p["ldraw"] = None
+    from . import handfit
+    handfit.keep(name, p["ldraw"] if hand else None, hand if p["ldraw"] else None, custom_root())
     with open(os.path.join(custom_root(), "custom.json"), "w", encoding="utf-8") as f:
         json.dump(parts, f, indent=1)
     _cached_custom.cache_clear()

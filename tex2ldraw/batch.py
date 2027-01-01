@@ -39,7 +39,7 @@ KINDS = {"tiles", "torso", "head"} | {s.kind for s in BY_DESIGN.values()}
 
 def plan(folder: str, kinds=KINDS, names=None):
     """Jobs: ("tile", file, deco, idx, tile spec) or ("curved", {face: file}, deco, idx, design).
-    names: only these files of the folder (set_prints makes one part's print)."""
+    names: only these files of the folder (one part's print, say)."""
     curved: dict[tuple, dict[str, str]] = {}
     for fn in sorted(os.listdir(folder) if names is None else names):
         m = NAME_RE.match(fn)

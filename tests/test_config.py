@@ -58,3 +58,70 @@ def test_downloads_from_before_are_still_read(tmp_path, monkeypatch):
     from tex2ldraw import builder_app, geomdump
     assert builder_app.textures_dirs() == [str(new / "builder-app" / "textures"), str(default / "builder-app" / "textures")]
     assert geomdump.obj_path("3814", str(tmp_path / "none")) == str(default / "builder-app" / "GeomDump" / "OBJ" / "3814.obj")
+
+
+# -- Documents/tex2ldraw became Documents/Tex2LDraw (issue #100) ------------------
+def _home(tmp_path, monkeypatch):
+    """A home of its own, with the settings and work folder where they are by default."""
+    for var in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(var, str(tmp_path))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "cfg"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    for var in ("TEX2LDRAW_WORK", "TEX2LDRAW_CONFIG"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr(config, "_cache", None)
+    (tmp_path / "Documents").mkdir()
+    return str(tmp_path / "Documents" / "tex2ldraw"), str(tmp_path / "Documents" / "Tex2LDraw")
+
+
+def test_a_new_users_work_folder_has_the_apps_name(tmp_path, monkeypatch):
+    _, new = _home(tmp_path, monkeypatch)
+    assert not config.rename_work_dir()
+    assert config.work_dir() == new and not os.path.exists(new)
+    assert config.get("out_dir") == os.path.join(new, "Single parts")
+
+
+def test_an_existing_work_folder_is_kept_whatever_the_disk(tmp_path, monkeypatch):
+    import json
+    from tex2ldraw import project
+    old, new = _home(tmp_path, monkeypatch)
+    mine = os.path.join(old, "projects", "Mine")
+    project.Project.open(mine, create=True, name="Mine")
+    os.makedirs(tmp_path / "cfg" / "tex2ldraw")
+    (tmp_path / "cfg" / "tex2ldraw" / "settings.json").write_text(json.dumps(
+        {"out_dir": os.path.join(old, "loose"), "projects_dir": str(tmp_path / "other"), "downloads_dir": old}))
+    (tmp_path / "cfg" / "tex2ldraw" / "projects.json").write_text(json.dumps(
+        {"list": [mine], "recent": [mine], "last": mine, "earlier": True}))
+    one = os.path.isdir(new)  # upper and lower case are the same here
+    assert config.rename_work_dir() == one and not config.rename_work_dir()
+    assert os.listdir(tmp_path / "Documents") == ["Tex2LDraw" if one else "tex2ldraw"]
+    now = new if one else old
+    assert config.work_dir() == now
+    assert config.get("out_dir") == os.path.join(now, "loose")
+    assert config.projects_dir() == str(tmp_path / "other")  # a folder of one's own is left alone
+    assert config.get("downloads_dir") == old and os.path.isdir(old)
+    os.makedirs(os.path.join(old, "builder-app"))
+    assert old_download_dirs("builder-app") == []  # the one folder isn't read twice
+    assert project.listed() == project.recent() == [os.path.join(now, "projects", "Mine")]
+    assert project.last() == os.path.join(now, "projects", "Mine") and project.looked_for_earlier()
+
+
+def test_a_work_folder_that_cant_be_renamed_is_used_as_it_is(tmp_path, monkeypatch):
+    old, _ = _home(tmp_path, monkeypatch)
+    os.makedirs(os.path.join(old, "projects"))
+
+    def refuse(a, b):
+        raise PermissionError("open in another program")
+    monkeypatch.setattr(config.os, "rename", refuse)
+    assert not config.rename_work_dir()
+    assert os.path.isdir(os.path.join(config.work_dir(), "projects"))
+
+
+def test_two_folders_apart_keep_the_old_one(tmp_path, monkeypatch):
+    # Linux: Tex2LDraw and tex2ldraw can both be there, and the work is in the old one
+    old, new = _home(tmp_path, monkeypatch)
+    os.makedirs(old)
+    monkeypatch.setattr(config, "_one_folder", lambda a, b: False)
+    assert not config.rename_work_dir()
+    assert config.work_dir() == old
+    assert config.respell(os.path.join(old, "x")) == os.path.join(old, "x")

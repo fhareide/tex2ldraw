@@ -339,9 +339,16 @@ def _recent_data() -> dict:
     try:
         with open(_recent_file(), encoding="utf-8") as f:
             d = json.load(f)
-        return d if isinstance(d, dict) else {}
     except (OSError, ValueError):
         return {}
+    if not isinstance(d, dict):
+        return {}
+    for k, v in d.items():  # the work folder was called tex2ldraw up to 0.39.0
+        if isinstance(v, str):
+            d[k] = config.respell(v)
+        elif isinstance(v, list):
+            d[k] = list(dict.fromkeys(config.respell(p) if isinstance(p, str) else p for p in v))
+    return d
 
 
 def _write_recent(d: dict):

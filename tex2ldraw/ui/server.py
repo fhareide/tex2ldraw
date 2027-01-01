@@ -26,7 +26,7 @@ from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from .. import __version__, assembly, builder_app, config, errlog, flatparts, ldd, lego, net, plain, progress, project, rebrickable, revisions, stickers, symmetry
+from .. import __version__, assembly, builder_app, config, errlog, flatparts, geomdump, handfit, ldd, lego, net, plain, progress, project, rebrickable, revisions, stickers, symmetry
 from ..batch import NAME_RE, TILES
 from ..colors import NOT_IN_PRINTS, candidate_colors, lego_inks, load_ldconfig, srgb_to_lab
 import numpy as np
@@ -85,6 +85,10 @@ class App:
         self.start_search = ""  # --search: what the first page served searches for
         self.inbox: list = []  # requests from LDraw Part Studio for the page (api_inbox), taken by its poll
         self.raise_window = None  # set by window.run: bring the window to the front
+        self._no_host: dict = {}  # when a sticker's part could not be fetched (_sticker_host)
+        self._host_lock = threading.Lock()  # one part at a time: the page asks for the same one several times at once
+        self._no_places: dict = {}  # when a sheet's places were last looked for in vain (_sticker_places), by its folder
+        self._places_lock = threading.Lock()  # one look at a time: the page and the 3D view ask at once
         self._cache: OrderedDict = OrderedDict()
         self._ldu_cache: OrderedDict = OrderedDict()  # _ldu_map's maps of a curved part, by their key
         self._hints: OrderedDict = OrderedDict()  # _unroll_hint's answers, by print and surface
@@ -293,10 +297,12 @@ class App:
         return {"fonts": list(text_mod.installed()), "more": text_mod.other_fonts()}
 
     def api_colors(self, _q):
+        """Every colour, material by material as LDConfig.ldr has them, by code in each."""
         cand = {c.code for c in candidate_colors(self.colors)} | set(NOT_IN_PRINTS)  # those only by hand
+        order = {m: i for i, m in enumerate(dict.fromkeys(c.material for c in self.colors.values()))}
         return [{"code": c.code, "name": c.name.replace("_", " "), "hex": "#%02X%02X%02X" % c.rgb,
-                 "finish": c.finish.lower(), "print": c.code in cand}
-                for c in sorted(self.colors.values(), key=lambda c: c.code)]
+                 "finish": c.finish.lower(), "material": c.material, "print": c.code in cand}
+                for c in sorted(self.colors.values(), key=lambda c: (order[c.material], c.code))]
 
     @staticmethod
     def _rev_label(part: str) -> str:
@@ -523,6 +529,7 @@ class App:
         make it another design; the rest is then only pinned when it is given.
 
         ldraw: the LDraw part to cut the print into, "original" for the OBJ itself.
+        hand: {"R", "t"}, where the user put the OBJ on it (handfit); none: lined up automatically.
         stem: the OBJ the original geometry comes from, named as api_original_search names it.
         Either empty puts that side back to automatic; both sides are set at once.
         """
@@ -539,11 +546,72 @@ class App:
         if design not in self._faces:
             raise FileNotFoundError(f"no textures for design {design}")
         autoparts.ensure(design, self._faces[design])  # its faces, in case it was never opened
-        if not autoparts.set_override(design, body.get("ldraw"), body.get("stem"), body.get("turn"), body.get("uv")):
+        if not autoparts.set_override(design, body.get("ldraw"), body.get("stem"), body.get("turn"), body.get("uv"),
+                                      body.get("hand")):
             raise FileNotFoundError(f"no original geom OBJ for design {design}")
         with self._lock:
             self._cache.clear()
         return self.api_autopart({**body, "design": design})
+
+    # -- fitting by hand (handfit.py): {stem: LEGO's mesh, part: the LDraw part, custom: the mesh is the
+    # user's own, place: {R, t}}
+    @staticmethod
+    def _hand_args(body) -> tuple[str, str, str]:
+        from .. import autoparts
+        stem, part = str(body.get("stem") or ""), str(body.get("part") or "").strip().removesuffix(".dat")
+        if not re.fullmatch(r"[\w-]+", stem) or not part:
+            raise ValueError("pick an LDraw part to place LEGO's model on")
+        return stem, part, autoparts.custom_root() if body.get("custom") else config.geomdump_dir()
+
+    def api_hand_view(self, body):
+        """Both models for the 3D view, where the mesh is now ("place") and where it goes automatically ("start").
+        With image and design, its print is on the mesh. {"job": true}: in the background."""
+        if body.get("job"):
+            return self._progress_job(lambda: self.api_hand_view({**body, "job": False}))
+        stem, part, root = self._hand_args(body)
+        progress.done(0, f"Lining LEGO's model up with {part}.dat")
+        v = handfit.view(stem, part, root)
+        start = handfit.start(stem, part, root, tuple(int(n) % 4 for n in body.get("turn") or (0, 0, 0)))
+        place = handfit.checked(body["place"]) if body.get("place") else handfit.places().get(handfit._key(stem, part, root)) or start
+        prints = {}
+        spec = lego_parts.BY_DESIGN.get(str(body.get("design") or ""))
+        if spec and spec.dump == stem:
+            m = NAME_RE.match(os.path.basename(body.get("image") or ""))
+            sides = body.get("sides") or ({m.group(4).capitalize(): m.group(0)} if m else {})
+            for face, img in sides.items():
+                face = face if body.get("custom") else self._on_faces(img, spec.design).get(face, face)
+                for k in next((o for f, o in spec.faces if f.lower() == str(face).lower()), "").split("+"):
+                    prints[geomdump.object_name(k)] = (img, k.endswith(geomdump.UV1))
+        flat = lambda a, n=3: np.round(a, n).ravel().tolist()  # noqa: E731
+        objects = []
+        for name, o in v["objects"]:
+            img, second = prints.get(name, (None, False))
+            if name.startswith("VME_") and not img and len(v["objects"]) > 1:
+                continue  # where other prints go: the shell is under it
+            uvs = o.uvs1 if second and o.uvs1 is not None else o.uvs
+            objects.append({"tris": flat(o.tris), **({"uvs": flat(uvs, 5), "texture": img} if img else {})})
+        return {"stem": stem, "part": part, "objects": objects, "ldraw": flat(v["ldraw"]), "lines": flat(v["lines"]),
+                "middle": flat(v["middle"]), "start": start, "place": place,
+                "measure": handfit.measure(stem, part, place, root)}
+
+    def api_hand_measure(self, body):
+        return handfit.measure(*self._hand_args(body)[:2], body["place"], self._hand_args(body)[2])
+
+    def api_hand_snap(self, body):
+        """The place lined up exactly from where the user put it, and how well it fits."""
+        stem, part, root = self._hand_args(body)
+        place = handfit.snap(stem, part, body["place"], root)
+        return {"place": place, "measure": handfit.measure(stem, part, place, root)}
+
+    def api_hand_keep(self, body):
+        """Keep a mesh's place on an LDraw part for every print and sticker on it; without one, automatic again."""
+        from .. import autoparts
+        stem, part, root = self._hand_args(body)
+        handfit.keep(stem, part, body.get("place"), root)
+        autoparts.refit_mesh(stem)
+        with self._lock:
+            self._cache.clear()
+        return {"ok": True}
 
     def api_ldraw_search(self, q):
         """LDraw parts for the override box: by number, then by words of the title."""
@@ -710,7 +778,7 @@ class App:
             raise ValueError("not a custom part")
         ldraw = body.get("ldraw")
         spec = autoparts.set_custom(design[len("custom-"):], None if ldraw in (None, "", "original") else str(ldraw),
-                                    body.get("obj") or None)
+                                    body.get("obj") or None, body.get("hand"))
         with self._lock:
             self._cache.clear()
         return {"part": self._part_entry(spec.design)}
@@ -920,8 +988,7 @@ class App:
         return {"ok": True}
 
     def api_settings(self, _q=None):
-        return {"settings": config.load(), "check": config.check(), "path": config.config_path(),
-                "developer": config.developer()}
+        return {"settings": config.load(), "check": config.check(), "path": config.config_path()}
 
     def api_save_settings(self, body):
         config.save(body.get("settings", {}))
@@ -1352,7 +1419,7 @@ class App:
             where, saved = [folder], [folder]
         else:
             out = config.get("out_dir") or ""
-            where = [os.path.dirname(p) for p in known] + [self.prefs().get("tex2ldraw.projectsDir", ""), config.projects_dir(), config.work_dir(), out]
+            where = [os.path.dirname(p) for p in known] + [config.respell(self.prefs().get("tex2ldraw.projectsDir", "")), config.projects_dir(), config.work_dir(), out]
             saved = [config.work_dir(), out]  # parts were saved right in the work folder up to 0.34.0
         where = [w for w in dict.fromkeys(where) if w and os.path.isdir(w)]
         if folder:  # asked for: also one taken off the list
@@ -1556,28 +1623,6 @@ class App:
         """Download the set list from the API again; it is kept (in the repo too) until the next refresh."""
         r = builder_app.refresh_sets()
         return {"fetched": r["fetched"], "total": len(r["skus"]), "saved": r["saved"]}
-
-    def api_builder_model(self, body):
-        """Rebuild a set ({sku, ldr}) as an LDraw model with set_model, in the background: {"job": id}
-        to follow with /api/builder/job; the result is each file with its report. The folder is shown."""
-        if not config.developer():
-            raise PermissionError("This copy of Tex2LDraw can't save whole sets as LDraw models")
-        from .. import set_model
-        sku = str(body.get("sku") or "").strip()
-        flat = bool(body.get("ldr"))
-
-        def work(job):
-            def log(msg):
-                if job["cancel"]:
-                    raise progress.Cancelled()
-                job["label"] = msg
-            job["stopping"] = "Stopping after this print…"
-            out_dir = os.path.abspath(set_model.default_out_dir())
-            done = set_model.convert_set(sku, out_dir, flat, log=log)
-            if done:
-                _reveal(done[0]["path"])
-            return {"files": done, "folder": out_dir}
-        return self._start_job(work)
 
     def api_builder_booklets(self, q):
         """The set's PDF instructions from LEGO's instructions page: {"page", "items": [{name, size, url}]}.
@@ -1842,8 +1887,9 @@ class App:
                 if job["cancel"]:
                     break
                 if sh.key in have:
-                    r = {"element": sh.element, "sheet": sh.sheet, "design": "", "decoration": "", "bricks": [],
-                         "errors": [], "linked": True, "sticker": True,
+                    bricks, lost = builder_app.import_hosts(sh)  # the parts they are on may be missing still
+                    r = {"element": sh.element, "sheet": sh.sheet, "design": "", "decoration": "", "bricks": bricks,
+                         "errors": lost, "linked": True, "sticker": True,
                          "textures": [f"{st.texture}.png" for st in sh.stickers]}
                 else:
                     job["label"] = f"Sticker sheet {i + 1} of {len(sheets)}: {sh.element or sh.sheet}"
@@ -2981,6 +3027,8 @@ class App:
 
     def _design_stem(self, design: str) -> str | None:
         from .. import autoparts
+        if design.startswith("sticker-"):  # a sticker has no mould
+            return None
         spec = lego_parts.BY_DESIGN.get(design)
         if spec and spec.dump:
             return spec.dump
@@ -3032,7 +3080,7 @@ class App:
         by_stem: dict = {}
         for it in self.project.items:
             d = self._item_design(it) if it.get("design") else None
-            stem = self._design_stem(d) if d and not d.startswith("sticker-") else None  # a sticker has no mould
+            stem = self._design_stem(d) if d else None
             if stem:
                 by_stem.setdefault(stem, []).append(it)
         from .. import autoparts, bases
@@ -3339,12 +3387,57 @@ class App:
         w, h = Image.open(path).size
         return stickers.surface(stickers.find(path), w, h, bool(body.get("backs", True))).extra.get("back", "")
 
+    def _sticker_host(self, design: str, revision: str) -> None:
+        """Fetch the part a sticker is stuck on when its OBJ is missing (releases #111): without it there is no
+        formed sticker and no shortcut. One that can't be fetched is tried again after five minutes."""
+        if geomdump.obj_path(design):
+            return
+        with self._host_lock:
+            if geomdump.obj_path(design) or time.time() - self._no_host.get(design, -1e9) < 300:
+                return
+            try:
+                builder_app.import_brick(design, revision)
+            except Exception as e:  # noqa: BLE001 - offline, or gone from the Builder app: the save says what is not made
+                self._no_host[design] = time.time()
+                print(f"part {design} of a sticker: {type(e).__name__}: {e}")
+
+    def _sticker_places(self, path: str) -> stickers.StickerInfo | None:
+        """The sticker, its sheet fetched again first when it was saved without a place for any sticker
+        (builder_app.find_places). Looked for once; after an error, such as being offline, again after five minutes."""
+        info = stickers.find(path)
+        if info is None or any(s.get("placements") for s in info.sheet.get("stickers", [])):
+            return info
+        with self._places_lock:
+            info = stickers.find(path)  # another request may just have found them
+            if any(s.get("placements") for s in info.sheet.get("stickers", [])) \
+                    or time.time() < self._no_places.get(info.folder, 0):
+                return info
+            try:
+                found = builder_app.find_places(info.sheet)
+                self._no_places[info.folder] = float("inf")
+            except Exception as e:  # noqa: BLE001 - offline, or no LEGO program: the sticker is shown flat
+                found = False
+                self._no_places[info.folder] = time.time() + 300
+                print(f"places of sticker sheet {info.element}: {type(e).__name__}: {e}")
+            if found:
+                for f, old in list(self._stickers.items()):
+                    if old.folder == info.folder:
+                        self._stickers[f] = stickers.find(os.path.join(old.folder, f)) or old
+        return stickers.find(path)
+
+    def api_sticker_places(self, body):
+        """How many times a sheet's sticker is stuck on a part, looked for when its sheet was saved without."""
+        info = self._sticker_places(self.image_path(body["image"]))
+        return {"placements": len(info.placements()) if info else 0}
+
     def _sticker_extras(self, body, name: str, out_dir: str) -> list[dict]:
         """The formed stickers and shortcuts a sticker's save writes besides it (stickers.extra_parts)."""
         from PIL import Image
         path = self.image_path(body["image"])
         opt = self.options(body.get("options", {}))
-        info = stickers.find(path)
+        info = self._sticker_places(path)
+        for design, revision in {(p["host"], p.get("host_revision", "")) for p in info.placements() if p.get("host")}:
+            self._sticker_host(design, revision)
         w, h = Image.open(path).size
 
         last = {}
@@ -3432,6 +3525,8 @@ class App:
             with contextlib.suppress(Exception):
                 textures[os.path.basename(n.removeprefix("upload:"))] = self.image_path(n)
         attach = {"request.json": body["request"]} if body.get("request") else {}
+        if handfit.places():  # a fit made by hand shows what the automatic one should have found
+            attach["fits by hand.json"] = handfit.places()
         downloads = os.path.join(os.path.expanduser("~"), "Downloads")
         folder = downloads if os.path.isdir(downloads) else os.path.expanduser("~")
         out = os.path.normpath(os.path.join(folder, f"tex2ldraw-report-{time.strftime('%Y%m%d-%H%M%S')}.zip"))
@@ -3545,6 +3640,9 @@ class App:
             r["also"] = [{k: x.get(k) for k in ("kind", "name", "part", "needs")} for x in extras if "text" in x]
             r["not_made"] = [f"{x['kind']} {x.get('name', '')}: {x['error']}".replace(" :", ":") for x in extras
                              if "error" in x]
+            # the parts that fit badly: the page offers to place those by hand
+            r["by_hand"] = [{"stem": s, "part": n} for s, n in dict.fromkeys(
+                (x["stem"], x["near"]) for x in extras if x.get("near"))]
             r["backs"] = [f"{name}: {self._flat_back(body)}"] + [f"{x['name']}: {x['back']}" for x in extras
                                                                   if x.get("back")]
             pics += [p for x in extras for p in x.get("pics", [])]  # a formed sticker's own picture
@@ -3662,6 +3760,7 @@ class App:
             why = next((x["error"] for x in extras if x["kind"] == "shortcut" and "error" in x), "no part to show it on")
             view = self._flat_view(text, n)
             view["caption"] = f"Not on its part: {why}"
+            view["by_hand"] = next(({"stem": x["stem"], "part": x["near"]} for x in extras if x.get("near")), None)
             return textured(view)
         return textured(self._flat_view(text, n))
 
@@ -3762,13 +3861,13 @@ class App:
                 continue  # other decorations' surfaces (and other moulds' variants): the shell covers them
             uvs = o.uvs1 if k.lower() in second and o.uvs1 is not None else o.uvs
             if tex and k.startswith(("VME_11003626_2DP_Front", "VME_11003626_2DP_Back")):
-                uvs = surfaces.head_uvs(uvs, surfaces.HEAD_LAYOUTS.get(body.get("projection"),
-                                                                       surfaces.wide_head(self.image_path(tex))))
+                uvs = surfaces.head_uvs(uvs, surfaces.HEAD_LAYOUTS.get(body.get("projection"))
+                                        or surfaces.head_layout(self.image_path(tex)))
             out.append({"name": k, "tris": np.round(move(o.tris), 3).ravel().tolist(),
                         "uvs": np.round(uvs, 5).ravel().tolist(), "texture": tex,
                         **({"color": regions[k]} if k in regions else {})})
         if aligned:
-            studs = _missing_studs(stem, plain_name, root, tuple(sorted(pose.items())))
+            studs = _missing_studs(stem, plain_name, root, tuple(sorted(pose.items())), handfit.place(stem, plain_name, root))
             if len(studs):
                 out.append({"name": "Studs (from LDraw)", "tris": np.round(move(studs), 3).ravel().tolist(),
                             "uvs": [0.0] * (len(studs) * 6), "texture": None})
@@ -3793,7 +3892,7 @@ def _base_category(part: str | None) -> str:
 
 
 @lru_cache(maxsize=64)
-def _missing_studs(stem: str, part: str, root: str, pose: tuple) -> np.ndarray:
+def _missing_studs(stem: str, part: str, root: str, pose: tuple, _hand: tuple | None = None) -> np.ndarray:
     """The LDraw part's studs that the original geom lacks, as (n, 3, 3) triangles.
 
     The original shells have no studs: LEGO's app adds them at run time from
@@ -3926,6 +4025,8 @@ def make_handler(app: App):
                      "/api/assembly3d": app.api_assembly3d, "/api/project/assembly": app.api_project_assembly,
                      "/api/original3d": app.api_original3d, "/api/autopart": app.api_autopart,
                      "/api/autopart/override": app.api_autopart_override, "/api/autopart/layouts": app.api_layouts,
+                     "/api/sticker/places": app.api_sticker_places, "/api/hand/view": app.api_hand_view, "/api/hand/measure": app.api_hand_measure,
+                     "/api/hand/snap": app.api_hand_snap, "/api/hand/keep": app.api_hand_keep,
                      "/api/custom/inspect": app.api_custom_inspect, "/api/custom/add": app.api_custom_add, "/api/custom/refit": app.api_custom_refit,
                      "/api/settings": app.api_save_settings, "/api/update/open": app.api_update_open, "/api/update/install": app.api_update_install, "/api/update/auto": app.api_update_auto, "/api/pick-folder": app.api_pick_folder,
                      "/api/unofficial/update": app.api_unofficial_update,
@@ -3939,7 +4040,7 @@ def make_handler(app: App):
                      "/api/project/restore": app.api_project_restore, "/api/home/singles": app.api_home_singles,
                      "/api/home/set": app.api_home_set, "/api/home/unlist": app.api_home_unlist,
                      "/api/home/relist": app.api_home_relist, "/api/home/earlier": app.api_home_earlier, "/api/home/new": app.api_home_new,
-                     "/api/builder/ldraw": app.api_builder_ldraw, "/api/builder/model": app.api_builder_model,
+                     "/api/builder/ldraw": app.api_builder_ldraw,
                      "/api/rebrickable/key": app.api_rebrickable_key,
                      "/api/rebrickable/disconnect": app.api_rebrickable_disconnect,
                      "/api/rebrickable/open": app.api_rebrickable_open,
@@ -4023,6 +4124,7 @@ def main(argv=None):
     ap.add_argument("--search", help="search the Library for this when the page opens (LDraw Part Studio's Make a print)")
     ap.add_argument("--review", action="store_true", help="open in Review: patterned parts on the Parts Tracker checked against LEGO's own")
     a = ap.parse_args(argv)
+    config.rename_work_dir()  # Documents/tex2ldraw, as it was called up to 0.39.0
     given = {"ldraw_dir": a.ldraw, "unofficial_dir": a.unofficial, "out_dir": a.out}
     if any(given.values()):
         config.save({k: v for k, v in given.items() if v})

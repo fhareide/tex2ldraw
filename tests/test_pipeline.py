@@ -716,3 +716,14 @@ def test_a_small_colour_that_fills_an_area_is_kept_and_scattered_pixels_are_not(
     dust[np.arange(20, 440, 5), np.arange(30, 450, 5)] = True  # 84 px, none next to another
     q = quantize(*img(dust), cands)
     assert q.auto_count == with_tongue - 1 and 4 not in q.cluster_codes.tolist()
+
+
+def test_colours_have_the_material_of_their_section(tmp_path):  # issue 95
+    f = tmp_path / "LDConfig.ldr"
+    line = "0 !COLOUR {} CODE {} VALUE #112233 EDGE #333333{}\n"
+    f.write_text("0 LDraw.org Configuration File\n" + line.format("Early", 1, "")
+                 + "0 // LDraw Solid Colours\n0 // LEGOID  26 - Black\n" + line.format("Black", 0, "")
+                 + "0 // LDraw Pearlescent Plastic Colours\n" + line.format("Pearl_Gold", 297, " PEARLESCENT")
+                 + "0 // LDraw Internal Common Material Colours\n" + line.format("Main_Colour", 16, ""), encoding="utf-8")
+    assert {c.code: c.material for c in load_ldconfig(str(f)).values()} == {
+        1: "", 0: "Solid", 297: "Pearlescent plastic", 16: "Other"}

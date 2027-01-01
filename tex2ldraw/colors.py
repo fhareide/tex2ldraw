@@ -39,6 +39,7 @@ class LDColor:
     name: str
     rgb: tuple[int, int, int]
     finish: str  # "" for solid
+    material: str = ""  # the section of LDConfig.ldr it is in: "Solid", "Pearlescent plastic", ...
 
 
 def find_ldconfig(path: str | None = None) -> str:
@@ -79,17 +80,25 @@ def lego_colors(path: str | None = None) -> dict[str, int]:
     return out
 
 
+_SECTION_RE = re.compile(r"^0\s+//\s*LDraw\s+(.+?)\s+Colours$")
+
+
 def load_ldconfig(path: str | None = None) -> dict[int, LDColor]:
+    """The library's colours by code, in the order of LDConfig.ldr."""
     colors: dict[int, LDColor] = {}
+    material = ""
     from .library import read_text
     for line in read_text(find_ldconfig(path)).splitlines():
+        m = _SECTION_RE.match(line.strip())
+        if m:  # the magnet, the electric contacts and the codes 16 and 24 are in "Internal Common Material"
+            material = "Other" if m.group(1).startswith("Internal") else m.group(1).capitalize()
         m = _COLOUR_RE.match(line.strip())
         if not m:
             continue
         name, code, hexv, rest = m.groups()
         rgb = tuple(int(hexv[i:i + 2], 16) for i in (0, 2, 4))
         finish = next((k for k in SKIP_FINISHES if k in rest.upper()), "")
-        colors[int(code)] = LDColor(int(code), name, rgb, finish)
+        colors[int(code)] = LDColor(int(code), name, rgb, finish, material)
     return colors
 
 

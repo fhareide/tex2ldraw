@@ -76,8 +76,53 @@ def _default_ldd() -> str:
 
 def work_dir() -> str:
     """The folder the user's work is in, unless Settings says otherwise: one folder in it for the single
-    parts, one for the projects (TEX2LDRAW_WORK overrides it). Up to 0.34.0 parts were saved right in it."""
-    return os.environ.get("TEX2LDRAW_WORK") or os.path.join(os.path.expanduser("~"), "Documents", "tex2ldraw")
+    parts, one for the projects (TEX2LDRAW_WORK overrides it). Up to 0.34.0 parts were saved right in it.
+    Up to 0.39.0 it was called tex2ldraw: one that is a folder apart from Tex2LDraw (as upper and lower case
+    are on Linux) stays the one used."""
+    if os.environ.get("TEX2LDRAW_WORK"):
+        return os.environ["TEX2LDRAW_WORK"]
+    old, new = _work_names()
+    return old if os.path.isdir(old) and not _one_folder(old, new) else new
+
+
+def _work_names() -> tuple[str, str]:
+    """The default work folder as it was called up to 0.39.0, and as it is now."""
+    documents = os.path.join(os.path.expanduser("~"), "Documents")
+    return os.path.join(documents, "tex2ldraw"), os.path.join(documents, "Tex2LDraw")
+
+
+def _one_folder(a: str, b: str) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def respell(path: str) -> str:
+    """A saved path in the default work folder with the name that has now; any other path as it is."""
+    old, new = _work_names()
+    if not path or os.environ.get("TEX2LDRAW_WORK") or work_dir() != new:
+        return path
+    p = os.path.normpath(path)
+    if p == old or p.startswith(old + os.sep):
+        return new + p[len(old):]
+    return path
+
+
+def rename_work_dir() -> bool:
+    """Give the default work folder from before its new name, where that is only another spelling of the
+    same folder (Windows, most Macs): paths to it from before go on working, in other programs too.
+    One that can't be renamed now (open in another program, say) is used as it is."""
+    if os.environ.get("TEX2LDRAW_WORK") or os.environ.get("TEX2LDRAW_CONFIG"):
+        return False  # a trial: not the user's own folder
+    old, new = _work_names()
+    try:
+        if os.path.basename(old) not in os.listdir(os.path.dirname(old)) or not _one_folder(old, new):
+            return False
+        os.rename(old, new)
+        return True
+    except OSError:
+        return False
 
 
 def defaults() -> dict:
@@ -100,6 +145,8 @@ def load() -> dict:
             with open(config_path(), encoding="utf-8") as f:
                 s.update({k: v for k, v in json.load(f).items() if k in KEYS + TEXT_KEYS + OPTION_KEYS + STATE_KEYS
                           and k not in RETIRED and isinstance(v, str) and v})
+            # not downloads_dir: what was worked out for the parts in it is kept under its path
+            s.update({k: respell(s[k]) for k in ("out_dir", "projects_dir")})
         except (OSError, ValueError):
             pass
         _cache = s
@@ -126,20 +173,6 @@ def save(values: dict) -> dict:
 
 def get(key: str) -> str:
     return load()[key]
-
-
-def developer() -> bool:
-    """Developer features (whole sets as LDraw models in the app) need the set_* modules, which are
-    not part of this repo. With them they are on when running from source, off in the packaged app;
-    TEX2LDRAW_DEV=0 turns them off from source, =1 on in a build that has them."""
-    import importlib.util
-    import sys
-    if importlib.util.find_spec("tex2ldraw.set_model") is None:
-        return False
-    env = os.environ.get("TEX2LDRAW_DEV", "").strip()
-    if env:
-        return env not in ("0", "false", "no", "off")
-    return not getattr(sys, "frozen", False)
 
 
 def override(key: str, value) -> None:
@@ -195,13 +228,17 @@ def _old_download_roots() -> list[str]:
     return list(dict.fromkeys(os.path.abspath(o) for o in (get("out_dir") or "out", work_dir())))
 
 
+def _same_folder(a: str, b: str) -> bool:
+    return os.path.normcase(a) == os.path.normcase(b) or _one_folder(a, b)
+
+
 def old_download_dirs(sub: str) -> list[str]:
     """<old root>/sub ("builder-app", "ldd") of every such folder that still holds one and is not
     downloads_dir: read as well (never written), so nothing fetched before 0.20.4 goes missing,
     wherever the output folder points now. Nothing is moved."""
-    new = os.path.normcase(os.path.abspath(downloads_dir()))
+    new = os.path.abspath(downloads_dir())
     return [os.path.join(o, sub) for o in _old_download_roots()
-            if os.path.normcase(o) != new and os.path.isdir(os.path.join(o, sub))]
+            if not _same_folder(o, new) and os.path.isdir(os.path.join(o, sub))]
 
 
 def projects_dir() -> str:

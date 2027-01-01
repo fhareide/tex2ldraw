@@ -661,18 +661,43 @@ def import_sticker_sheet(sku: str, sheet: StickerSheet, overwrite: bool = False,
     # the parts the stickers are stuck on: their OBJ places the stickers on the LDraw part
     bricks = []
     if hosts:
-        from .geomdump import obj_path
-        for design, rev in host_moulds(sheet):
-            if not overwrite and obj_path(design):
-                continue
-            if step:
-                step(f"mould {design}")
-            try:
-                bricks.append(import_brick(design, rev, overwrite))
-            except Exception as e:
-                errors.append(f"brick {design};{rev}: {type(e).__name__}: {e}")
+        bricks, lost = import_hosts(sheet, overwrite, step)
+        errors += lost
     return {"element": sheet.element, "sheet": sheet.sheet, "design": "", "decoration": "",
             "bricks": bricks, "textures": written, "folder": folder, "errors": errors, "sticker": True}
+
+
+def find_places(sheet: dict) -> bool:
+    """Write again a sheet.json (given as read) that holds no place for any sticker, as older versions wrote it when
+    they could not read the parts (71460, releases #105). False: its sets' models have none either."""
+    errors = []
+    for sku in sheet.get("sets", []):
+        sh = next((x for x in set_stickers(sku) if x.sheet == sheet.get("sheet")), None)
+        if sh is None or not sh.placements:
+            continue
+        r = import_sticker_sheet(sku, sh, hosts=False)
+        if sheet_have(sh):
+            return True
+        errors += r["errors"]
+    if errors:
+        raise LookupError("; ".join(errors))
+    return False
+
+
+def import_hosts(sheet: StickerSheet, overwrite: bool = False, step=None) -> tuple[list[dict], list[str]]:
+    """(bricks, errors): the moulds a sheet's stickers are stuck on, those whose OBJ is missing unless overwrite."""
+    from .geomdump import obj_path
+    bricks, errors = [], []
+    for design, rev in host_moulds(sheet):
+        if not overwrite and obj_path(design):
+            continue
+        if step:
+            step(f"mould {design}")
+        try:
+            bricks.append(import_brick(design, rev, overwrite))
+        except Exception as e:  # noqa: BLE001 - the others are fetched still
+            errors.append(f"brick {design};{rev}: {type(e).__name__}: {e}")
+    return bricks, errors
 
 
 def host_moulds(sheet: StickerSheet) -> list[tuple[str, str]]:
@@ -1389,11 +1414,13 @@ def search_moulds(term: str, printed: str = "all") -> list[dict]:
         own = all(t in head for t in terms)
         # a design is found by one of its elements having every word, not by words spread over
         # several, and only by the elements the Printed filter shows
-        hits = sum(1 for dec, text in texts if (printed == "all" or dec == (printed == "only"))
-                   and (own or matches(terms, head, text)))
+        hits = [(dec, el) for dec, text, el in texts if (printed == "all" or dec == (printed == "only"))
+                and (own or matches(terms, head, text))]
         if hits:
-            out.append({**row, "in_ldraw": sum(1 for p in parts if ldraw.get(p)), "_head": own,
-                        **({"hits": hits} if terms and not own else {})})
+            # the picture is of a version that was searched for, a printed one before a plain one
+            pic = next((el for dec, el in sorted(hits, key=lambda h: not h[0]) if el), "")
+            out.append({**row, "element": pic or row["element"], "in_ldraw": sum(1 for p in parts if ldraw.get(p)), "_head": own,
+                        **({"hits": len(hits)} if terms and not own else {})})
     # the part itself by number, then by its own name, before parts found by what they carry
     out.sort(key=lambda r: (r["mould"] != term, not r["mould"].startswith(term), not r.pop("_head"),
                             -r["printed"], -r["sets"]))
@@ -1403,7 +1430,7 @@ def search_moulds(term: str, printed: str = "all") -> list[dict]:
 @lru_cache(maxsize=2)
 def _mould_rows(stamp: tuple, cat_stamp: int) -> list[tuple[dict, list, list]]:
     """Each design's row for the part search, worked out once per index: (row, each element's
-    (printed, what the search looks in: element_words), each element's Rebrickable part)."""
+    (printed, what the search looks in: element_words, its id), each element's Rebrickable part)."""
     _, moulds = _by_mould(stamp)
     cat = catalog()
     els = cat.elements
@@ -1415,7 +1442,7 @@ def _mould_rows(stamp: tuple, cat_stamp: int) -> list[tuple[dict, list, list]]:
         others = sorted({d for ie in ies for d in ie.designs[1:] if d != m and d != ie.el.design})
         row = {"mould": m, "name": mould_name(m, ies, els), "element": pic, "elements": len(ies), "with": others[:6],
                "printed": sum(1 for ie in ies if ie.el.decorated), "sets": len({s for ie in ies for s in ie.sets})}
-        rows.append((row, [(ie.el.decorated, element_words(ie, els, set_names)) for ie in ies],
+        rows.append((row, [(ie.el.decorated, element_words(ie, els, set_names), ie.el.element) for ie in ies],
                      [els[ie.el.element]["part"] for ie in ies if els.get(ie.el.element, {}).get("part")]))
     return rows
 

@@ -208,3 +208,20 @@ def test_ldraw_pass_checks_each_part_once(tmp_path, monkeypatch):
     builder_app._ldraw.clear()  # read back from its file
     assert builder_app.ldraw_parts() == {"973pr1": "", "3001": "3001"}
     builder_app._ldraw.clear()
+
+
+def test_a_found_part_shows_the_version_searched_for(monkeypatch):  # issue 98
+    row = {"mould": "3068", "name": "Tile 2 x 2", "element": "11", "elements": 4, "with": [], "printed": 3, "sets": 9}
+    texts = [(True, "3068bpr0001 newspaper", "11"), (False, "3068b white", "12"), (True, "3068bpr0019 pizza box", ""),
+             (True, "3068bpr0019 pizza box", "13")]
+    monkeypatch.setattr(builder_app, "_mould_rows", lambda *a: [(row, texts, [])])
+    monkeypatch.setattr(builder_app, "_index_stamp", lambda: ())
+    monkeypatch.setattr(builder_app, "ldraw_parts", dict)
+
+    def found(*a):
+        return [(r["element"], r.get("hits")) for r in builder_app.search_moulds(*a)]
+    assert found("3068bpr0019") == [("13", 2)]  # the one with a picture
+    assert found("white") == [("12", 1)]
+    assert found("3068") == found("") == [("11", None)]  # the part itself: as it is always shown
+    assert found("", "hide") == [("12", None)]
+    assert found("unknown") == [] and row["element"] == "11"

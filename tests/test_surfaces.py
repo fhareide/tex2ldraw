@@ -27,7 +27,7 @@ def _texture(path, size=512):
     for i, code in enumerate((4, 1, 0, 14)):
         x = 60 + i * 100
         d.ellipse([x, 120 + 40 * i, x + 120, 260 + 40 * i], fill=COLORS[code].rgb + (255,))
-    d.rectangle([0, 470, size, 512], fill=COLORS[2].rgb + (255,))  # crosses the whole width
+    d.rectangle([0, 425, size, 465], fill=COLORS[2].rgb + (255,))  # crosses the whole width
     im.save(path)
 
 
@@ -195,6 +195,25 @@ def test_a_printed_head_has_the_plain_heads_conditional_lines_once(sides, pieces
         assert len(lines) < len(head_lines(sides, head_base(sides, kind)))
 
 
+def test_a_fold_is_drawn_whatever_points_its_lines_name():
+    from tex2ldraw.surfaces import _fold_drawn
+    line = np.array([[0, 0, 0], [0, 10, 0], [5, 0, 1], [-5, 0, 1]], float)
+    other = np.array([[[0, 10, 0], [0, 0, 0], [-10, 7, 2], [10, 3, 2]]], float)  # turned, other points of both faces
+    halves = np.array([[[0, 0, 0], [0, 10, 0], [5, 0, 1], [-5, 0, 0]],  # one face and the tangent, from each side
+                       [[0, 0, 0], [0, 10, 0], [5, 0, 0], [-5, 0, 1]]], float)
+    assert _fold_drawn(line, other) and _fold_drawn(line, halves)
+    assert not _fold_drawn(line, halves[:1])  # the other half is the print's to add
+    assert not _fold_drawn(line, other + (0, 1, 0)) and not _fold_drawn(line, other[:0])
+
+
+@pytest.mark.skipif(not find_file("3626c.dat") or not find_file("t16o6250.dat"), reason="needs the LDraw library")
+def test_plain_areas_on_both_sides_of_a_head_leave_the_same_lines():  # issue 103
+    def lines(x):
+        return head_lines({"front"}, head_base({"front"}) + [f"1 16 0 4 0 {x} 0 0 0 -6.4 0 0 0 -8 t16o6250.dat"])
+    left, right = lines(-8), lines(8)
+    assert len(left) == len(right) < len(head_lines({"front"}, head_base({"front"})))
+
+
 def test_a_plain_side_gets_no_lines_of_its_own():
     assert head_lines(set(), []) == []
 
@@ -222,7 +241,24 @@ def test_a_head_meshs_uvs_follow_the_layout_of_its_texture():
     new = np.array([[[1, 57.1], [256, 130.6], [511, 456.0]]]) / 512
     old[..., 1], new[..., 1] = 1 - old[..., 1], 1 - new[..., 1]
     for mesh in (old, new):
-        assert np.allclose(head_uvs(mesh, True), new) and np.allclose(head_uvs(mesh, False), old)
+        assert np.allclose(head_uvs(mesh, "wide"), new) and np.allclose(head_uvs(mesh, "old"), old)
+    full = head_uvs(old, "full")  # the oldest meshes, where the face fills the picture (releases #110)
+    assert np.allclose((1 - full[0, :, 1]) * 512, [-7.3, 77.5, 515.4], atol=0.2)
+    assert np.allclose(head_uvs(full, "old"), old) and np.allclose(head_uvs(full, "wide"), new)
+
+
+@pytest.mark.parametrize("size, box, want", [
+    ((512, 512), (60, 92, 450, 420), "old"), ((512, 512), (5, 3, 505, 509), "full"), ((512, 256), (5, 2, 505, 254), "full"),
+    ((1024, 512), (100, 60, 900, 450), "wide"), ((512, 512), (0, 0, 512, 512), "old")])
+def test_a_print_for_the_oldest_head_fills_its_picture(tmp_path, size, box, want):
+    """Releases #110: 3626cpr3062's first print (rows 3-509) came out half as large again; LEGO's second is on
+    rows 92-420 of the same mould. A picture without transparency tells nothing."""
+    from tex2ldraw.surfaces import head_layout
+    p = tmp_path / "1006063_0_VME_11003626_2DP_Front_1.png"
+    im = Image.new("RGBA", size)
+    im.paste((0, 0, 0, 255), box)
+    im.save(p)
+    assert head_layout(str(p)) == want
 
 
 def test_a_heads_layout_can_be_picked_and_other_parts_ignore_it(tmp_path):

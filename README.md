@@ -126,7 +126,8 @@ Colours come from `%USERPROFILE%\Documents\LDraw\LDConfig.ldr` (override with
 Download them from [Releases](../../releases/latest):
 
 - **Windows**: `tex2ldraw-<version>-windows.exe`. Double-click it. SmartScreen may warn
-  about an unknown publisher: More info → Run anyway.
+  about an unknown publisher: More info → Run anyway. Keep it in a folder of your own: from one
+  only an administrator can write to, as `C:\Program Files`, it runs but can't update itself.
 - **macOS** (Apple silicon): `tex2ldraw-<version>-macos.dmg`. Open it and drag Tex2LDraw
   to Applications. The app is not signed by Apple, so the first start is
   blocked: open System Settings → Privacy & Security and click "Open Anyway",
@@ -147,7 +148,7 @@ WebKit on macOS); closing it quits. On Linux, or wherever no webview is
 available, a small window (Open in browser / Quit) appears and the editor opens
 in the browser instead. LEGO's meshes of the supported parts (`samples/`) and three.js are
 built in, so it works offline. The LDraw library is not included: download it from
-[ldraw.org](https://library.ldraw.org/updates?latest); the first start asks for it in Settings. Output goes to `Documents/tex2ldraw` unless you
+[ldraw.org](https://library.ldraw.org/updates?latest); the first start asks for it in Settings. Output goes to `Documents/Tex2LDraw` unless you
 change it.
 
 The version is shown at the right of the top bar. Errors go to `logs/` next to the
@@ -212,9 +213,9 @@ On first start the **Settings** dialog (later the ⚙ button at the top, or on a
   folder. Official files always win over unofficial ones of the same name;
   written patterns only ever use official primitives.
 - **Single parts folder**: where Save writes single parts
-  (`Documents/tex2ldraw/Single parts`).
+  (`Documents/Tex2LDraw/Single parts`).
 - **Projects folder**: where every set and project you add gets its own folder,
-  with its parts in `parts` (`Documents/tex2ldraw/projects`). Those you have
+  with its parts in `parts` (`Documents/Tex2LDraw/projects`). Those you have
   already stay where they are;
   the Save box shows which folder a part goes to, with **Open** to show it.
 - **Rebrickable** (optional): which LDraw part a LEGO part is. Parts fitted on
@@ -367,8 +368,8 @@ right-dragging (or middle-dragging) pans and a double-click zooms back out.
 **Vectors** shows the outlines the faces are built from over the original
 image. Neighbouring colours share one outline, and yellow points are where
 three or more colours meet. Drag a point to move it (a yellow one moves every
-outline that ends there), double-click a line to add a point, and select a
-point and press Delete to remove it. Select a point and Ctrl/Cmd-click a
+outline that ends there), double-click a line to add a point (or press I with the
+mouse over it), and select a point and press Delete to remove it. Select a point and Ctrl/Cmd-click a
 second one, then M merges them or S straightens the line between them. The
 wheel zooms (out to the whole image), right-dragging (or middle-dragging) pans, Ctrl/Cmd+Z undoes and Shift+Ctrl/Cmd+Z redoes (per texture
 and side, while the app is open). Points on the image border only
@@ -378,8 +379,11 @@ tracing and placement controls are locked until **Discard vector edits**
 (colour changes still apply). Discarded edits are kept: **Restore edits** (or
 Undo) brings them back. An edit that makes outlines cross turns those
 regions red, and Save waits until they are fixed.
-Click a line to select it, drag a box to select the lines wholly inside it,
+Click a line to select the piece under the mouse, click it again or Alt-click it
+to select the whole line (Ctrl/Cmd+Alt-click adds another), drag a box to select the lines wholly inside it,
 and Ctrl/Cmd-click (or Ctrl/Cmd-drag) to add or take out more; Esc clears.
+Right-click for a menu with the tools that suit what is under the mouse: a
+point, a line, the selection or an area. It works on the part in 3D too.
 To copy an eye to the other side, select it (a box round it takes what is in it
 too), then **Mirror ⇠** (the right side onto the left) or **Mirror ⇢** (the left
 side onto the right). The other eye becomes its mirror image across the part's
@@ -451,7 +455,7 @@ next one to make. The search above finds a set or a part on any of them.
 
 Each part remembers its colours, placement, part and file name as you work. A
 part marked **!** was changed since it was saved, or its `.dat` or textures are
-gone. Work is kept in two folders in `Documents/tex2ldraw`, which **Settings**
+gone. Work is kept in two folders in `Documents/Tex2LDraw`, which **Settings**
 can change: `Single parts` has the single parts, and `projects` has a folder for
 each set or project, with its saved parts in `parts/`.
 
@@ -466,7 +470,7 @@ they are; the project only names them. The projects on Home are listed in
 **Coming from 0.34.0 or older**: the first start looks for your earlier work and
 puts it on Home. That is every project folder where you kept projects before, and
 the `.dat` files you saved without one, which go under **Single parts**. Those saved
-right in `Documents/tex2ldraw`, the default folder then, move to `Single parts` in
+right in `Documents/Tex2LDraw`, the default folder then, move to `Single parts` in
 it with the files they use. Projects, and parts in a folder you chose yourself, stay
 where they are. For work kept elsewhere, use **⋯ → Find earlier work…** beside
 **Add set** and pick the folder. The old app didn't keep the settings of a part saved

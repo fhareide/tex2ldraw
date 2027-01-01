@@ -172,6 +172,12 @@ def test_sheet_json_round_trip_with_import(tmp_path, monkeypatch):
     assert not builder_app.sheet_have(sh)
     p, = st["placements"]
     assert p["host"] == "3001" and p["flat"] and p["mesh"]["v"][0][1] == 0.01
+    # ... and by itself, when one of its stickers is opened
+    monkeypatch.setattr(builder_app, "set_stickers", lambda sku: [sh] if sku == "60423" else [])
+    path = tmp_path / "stickers" / "6480908" / "sheet.json"
+    assert builder_app.find_places(json.loads(path.read_text()))
+    assert json.loads(path.read_text())["stickers"][0]["placements"] == [p]
+    assert not builder_app.find_places({**data, "sets": ["1"]})  # not in that set's model
     # fetched again (another set's model, say): one sticker, its placements not doubled
     builder_app.import_sticker_sheet("60423", sh)
     data = json.loads((tmp_path / "stickers" / "6480908" / "sheet.json").read_text())
@@ -681,6 +687,56 @@ def test_a_project_fetches_its_missing_textures_again(tmp_path, monkeypatch):
     assert app.api_project_refetch({})["fetched"] == 0 and calls == []
 
 
+def test_a_sheet_saved_without_places_is_looked_up_once(tmp_path, monkeypatch):
+    """Opening one of its stickers fetches the sheet again; nothing found is not asked for again, an error is later."""
+    from tex2ldraw.ui import server
+    monkeypatch.setenv("TEX2LDRAW_CONFIG", str(tmp_path / "settings.json"))
+    png = str(_sheet(tmp_path) / "107614_2.png")
+    path = os.path.join(os.path.dirname(png), "sheet.json")
+    full = json.loads(open(path).read())
+    full["stickers"][0]["placements"] = [{"set": "60423", "host": "3001"}]
+    bare = {**full, "stickers": [{**full["stickers"][0], "placements": []}]}
+
+    def write(d, at):
+        with open(path, "w") as f:
+            json.dump(d, f)
+        os.utime(path, (at, at))
+    write(bare, 1000)
+    app, calls = server.App(), []
+    monkeypatch.setattr(app, "image_path", lambda ref: png)
+
+    def look(answer):
+        def find(sheet):
+            calls.append(sheet["element"])
+            if isinstance(answer, Exception):
+                raise answer
+            if answer:
+                write(full, 2000)
+            return answer
+        monkeypatch.setattr(builder_app, "find_places", find)
+        return app.api_sticker_places({"image": "x"})["placements"]
+    assert look(OSError("offline")) == 0 and look(True) == 0 and len(calls) == 1  # not again for five minutes
+    app._no_places.clear()
+    assert look(True) == 1 and look(True) == 1 and len(calls) == 2
+    write(bare, 3000)
+    app._no_places.clear()
+    assert look(False) == 0 and look(True) == 0 and len(calls) == 3  # its models have none
+
+
+def test_a_stickers_part_is_fetched_once_when_asked_for_at_once(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    from tex2ldraw.ui import server
+    monkeypatch.setenv("TEX2LDRAW_CONFIG", str(tmp_path / "settings.json"))
+    app, got = server.App(), []
+    monkeypatch.setattr(geomdump, "obj_path", lambda d, root=None: d if d in got else None)
+    monkeypatch.setattr(builder_app, "import_brick", lambda d, r: (time.sleep(0.05), got.append(d)))
+    asks = [threading.Thread(target=app._sticker_host, args=("45705", "G")) for _ in range(4)]
+    [t.start() for t in asks], [t.join() for t in asks]
+    assert got == ["45705"] and not app._no_host
+
+
 # -- a sticker of your own image (stickers.OwnSticker) ---------------------------------------
 def _own_print(path):
     """200 x 120 px: a red disc (x 20 - 100) and a blue bar (to x 180) on clear."""
@@ -776,3 +832,32 @@ def test_a_part_ldraw_has_under_another_number_takes_its_sticker(monkeypatch, tm
     assert got.part == "6259" and tried == ["6259.dat"]
     tried.clear()
     assert stickers._host_fit("3001", str(tmp_path), ("a.obj", 1.0)).part == "3001" and tried == ["3001.dat"]
+
+
+def test_a_save_fetches_the_part_its_sticker_is_on(tmp_path, monkeypatch):
+    """Releases #111: without the part's OBJ there was no shortcut, and nothing fetched it."""
+    monkeypatch.setenv("TEX2LDRAW_CONFIG", str(tmp_path / "settings.json"))
+    from tex2ldraw.ui import server
+    got, there = [], set()
+
+    def fetch(design, revision):
+        got.append((design, revision))
+        if design == "404":
+            raise LookupError("gone")
+        there.add(design)
+    monkeypatch.setattr(server.geomdump, "obj_path", lambda d, *a: d if d in there else None)
+    monkeypatch.setattr(server.builder_app, "import_brick", fetch)
+    app = server.App()
+    for design in ("11203", "11203", "404", "404"):  # one that is there, or just failed, is not asked for again
+        app._sticker_host(design, "A")
+    assert got == [("11203", "A"), ("404", "A")]
+
+
+def test_a_part_with_its_studs_in_the_shell_is_fitted_with_them():
+    """Releases #111: 11203's shell has the studs, so it is as high as LDraw's part with them on."""
+    from tex2ldraw.geomdump import _with_studs
+    box = lambda lo, hi: np.array([[-20, lo, -20], [20, hi, 20]], float)  # noqa: E731
+    got = _with_studs(box(-4.0, 24.0), "3003.dat", box(0.0, 24.0))
+    assert got is not None and np.ptp(got.tris.reshape(-1, 3)[:, 1]) == pytest.approx(28)
+    assert _with_studs(box(0.0, 24.0), "3003.dat", box(0.0, 24.0)) is None  # no studs of its own
+    assert _with_studs(box(0.0, 40.0), "3003.dat", box(0.0, 24.0)) is None  # neither

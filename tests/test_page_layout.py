@@ -130,3 +130,36 @@ def test_the_new_layout_is_on_unless_the_old_one_was_chosen():
     run = f"{fn}; console.log(JSON.stringify({json.dumps(cases)}.map((c) => nlWanted((k) => c[k.replace('tex2ldraw.', '')] || null))))"
     out = subprocess.run(["node", "-e", run], capture_output=True, text=True, check=True).stdout
     assert json.loads(out) == [True, True, True, False, True, False, False]
+
+
+def test_the_right_click_menu_has_every_tool_for_a_selection():
+    with open(PAGE, encoding="utf-8") as f:
+        page = f.read()
+    tools = page[page.index("const VTOOLS = ["):page.index("const VENDS")]
+    names = [a if a != "null" else b for a, b in re.findall(r'^  \[(?:")?(\w+)(?:")?, (?:")?(\w+)', tools, re.M)]
+    menu = re.findall(r'"(\w+)"', page[page.index("const VMENU = ["):page.index("const VMENU_NAME")])
+    assert len(names) > 25 and len(menu) == len(set(menu))
+    # Draw and Colour have rows of their own there; Grow and Shrink are keys
+    assert set(names) - set(menu) == {"vecDraw", "vecColour", "grow", "shrink"} and set(menu) <= set(names)
+
+
+def test_no_two_actions_share_a_default_key():
+    with open(PAGE, encoding="utf-8") as f:
+        page = f.read()
+    keys = page[page.index("const KEY_ACTIONS = ["):page.index("const KEY_RUN")]
+    used = [k for ks in re.findall(r'", \[([^\]]*)\]\]', keys) for k in re.findall(r'"([^"]+)"', ks)]
+    assert len(used) > 30 and len(used) == len(set(used))
+
+
+def test_a_new_print_starts_with_every_setting_at_its_default():  # issue 99
+    with open(PAGE, encoding="utf-8") as f:
+        page = f.read()
+
+    def body(name):
+        start = page.index(f"function {name}(")
+        return page[start:page.index("\n}\n", start)]
+    saved = set(re.findall(r'\$\("(\w+)"\)', body("formSettings")))
+    shown = set(re.findall(r'"(\w+)"', body("formShow")))
+    # those a print gets of its own in selectImage
+    assert saved - shown <= {"part", "name", "title", "headType", "px", "pz"}
+    assert "formShow(NEWPRINT)" in body("selectImage")

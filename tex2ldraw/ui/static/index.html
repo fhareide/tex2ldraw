@@ -125,6 +125,8 @@ label.row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
 #hUndo.on { display: flex; gap: 8px; align-items: center; } #hUndo .grow { flex: 1; min-width: 0; }
 #hUndo button.linkish { font-weight: 600; }
 #hMenu { position: fixed; margin: 0; right: auto; z-index: 30; } #hMenu .sub { display: block; font-size: 11px; color: var(--muted); }
+#hMenu.at { max-height: calc(100vh - 8px); overflow-y: auto; } #hMenu.at button { display: flex; justify-content: space-between; gap: 16px; padding: 4px 8px; }
+#hMenu.at button:focus-visible { background: var(--accent-weak); outline: none; } #hMenu.at kbd { color: var(--muted); font: inherit; font-size: 11px; }
 .menu { display: none; position: absolute; z-index: 6; margin-top: 4px; right: 14px; min-width: 220px; max-width: 320px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.25); padding: 4px; }
 .menu.on { display: block; }
@@ -404,9 +406,6 @@ dialog .ft { padding: 12px 18px; border-top: 1px solid var(--line); display: fle
 .bpdfs a .muted { flex: none; }
 .bpdfs .sep { border-top: 1px solid var(--line); margin: 4px 0; }
 .bpdfs .msg { padding: 6px 8px; color: var(--muted); }
-#bModelRow:not([hidden]) { display: flex; gap: 4px; align-items: center; margin-left: 8px; }
-#bModelRow select { width: auto; padding-top: 2px; padding-bottom: 2px; }
-.headrow .btns:has(#bModelRow) { align-items: center; }
 /* Builder app dialog */
 #builder { width: min(980px, 96vw); }
 #builder .bd { grid-template-columns: 250px 1fr; gap: 12px; height: min(600px, 74vh); }
@@ -487,6 +486,20 @@ dialog .ft { padding: 12px 18px; border-top: 1px solid var(--line); display: fle
 #fitDlg .trow { display: flex; gap: 12px; margin-top: 4px; } #fitDlg .trow label { font-weight: 700; display: flex; gap: 4px; align-items: center; }
 #fitDlg .trow .a0 { color: var(--bad); } #fitDlg .trow .a1 { color: var(--ok); } #fitDlg .trow .a2 { color: var(--accent); }
 #fitDlg .trow select { width: auto; font-weight: 400; color: var(--fg); }
+/* Fitting by hand takes the dialog over: both models in 3D, and what moves LEGO's */
+#fitDlg .bd.hand { display: none; grid-template-columns: minmax(0, 1fr) 230px; } #fitDlg .ft.hand { display: none; }
+#fitDlg.byhand .bd:not(.hand), #fitDlg.byhand .ft:not(.hand) { display: none; } #fitDlg.byhand .bd.hand { display: grid; } #fitDlg.byhand .ft.hand { display: flex; }
+#handStage { position: relative; min-height: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); }
+#handGl { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+#handWait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; text-align: center; pointer-events: none; }
+#handStage .seg { position: absolute; top: 8px; right: 8px; background: var(--panel); } #handStage .seg button { font-size: 12px; padding: 3px 8px; }
+#fitDlg .bd.hand .col { overflow-y: auto; gap: 10px; }
+#fitDlg .bd.hand .trow { gap: 6px; flex-wrap: wrap; } #fitDlg .bd.hand .trow input { width: 100%; font-weight: 400; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; } #fitDlg .bd.hand .trow label { flex: 1 1 100%; }
+#fitDlg .bd.hand .trow button { flex: 1; font-weight: 700; } #fitDlg .bd.hand .trow button.a0 { color: var(--bad); } #fitDlg .bd.hand .trow button.a1 { color: var(--ok); } #fitDlg .bd.hand .trow button.a2 { color: var(--accent); }
+#handKey { font-size: 12px; } #handKey i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+#handSays { font-size: 12px; } #handSays.poor { color: var(--bad); }
+#handStk { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); z-index: 3; max-width: 90%; }
+@media (max-width: 640px) { #fitDlg .bd.hand { grid-template-columns: 1fr; grid-template-rows: minmax(200px, 1fr) auto; } }
 /* LDD dialog: the same two columns, with a grid of prints instead of a table */
 #ldd { width: min(980px, 96vw); }
 #ldd .bd { grid-template-columns: 250px 1fr; gap: 12px; height: min(600px, 74vh); }
@@ -571,17 +584,17 @@ aside.right button:disabled:hover { border-color: var(--line); }
 #asmBox select { padding: 2px 4px; font-size: 12px; }
 #asmBox .pick { padding: 2px 3px; } #asmBox .pick .sw { width: 16px; height: 14px; }
 #asmBox .fold { margin-left: auto; padding: 0 7px; font-size: 14px; line-height: 18px; }
-/* folded to the side: a slim tab that opens it again */
-#asmBox.folded { width: auto; padding: 0; right: 8px; }
-#asmBox .tab { writing-mode: vertical-rl; border: 0; background: none; padding: 10px 5px; font-size: 12px; font-weight: 600; }
+/* folded to the side: a slim tab that opens it again. Its width is set: the Mac's WebKit leaves upright text out of it */
+#asmBox.folded { width: 30px; padding: 0; right: 8px; }
+#asmBox .tab { writing-mode: vertical-rl; display: block; width: 100%; margin: 0; border: 0; background: none; padding: 10px 5px; font-size: 12px; font-weight: 600; }
 /* the part's files and sections, over the 3D view (not with the minifig) */
 #treeBox { position: absolute; top: 24px; right: 24px; z-index: 4; width: 270px; max-height: calc(100% - 48px); overflow: auto;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
   box-shadow: 0 4px 16px rgba(0,0,0,.15); font-size: 12px; }
 #treeBox .headrow { margin-bottom: 4px; gap: 8px; } #treeBox .headrow .muted { font-size: 11px; }
 #treeBox .fold { margin-left: auto; padding: 0 7px; font-size: 14px; line-height: 18px; }
-#treeBox.folded { width: auto; padding: 0; right: 8px; overflow: visible; }
-#treeBox .tab { writing-mode: vertical-rl; border: 0; background: none; padding: 10px 5px; font-size: 12px; font-weight: 600; }
+#treeBox.folded { width: 30px; padding: 0; right: 8px; overflow: visible; }
+#treeBox .tab { writing-mode: vertical-rl; display: block; width: 100%; margin: 0; border: 0; background: none; padding: 10px 5px; font-size: 12px; font-weight: 600; }
 #treeBox .tab.some-off { color: var(--accent); }
 #treeBox .tsec { display: flex; gap: 6px; align-items: center; margin: 6px 0 2px; font-weight: 600; min-width: 0; }
 #treeBox .trow { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 6px; align-items: center;
@@ -629,7 +642,7 @@ svg.symPick { cursor: pointer; }
 .pc { display: flex; gap: 6px; align-items: center; padding: 3px 5px; border-radius: 4px; cursor: pointer; font-size: 12px; }
 .pc:hover, .pc.cur { background: var(--accent-weak); }
 .pc .sw { width: 16px; height: 16px; flex: none; }
-.phead { grid-column: 1 / -1; font-size: 11px; padding: 4px 5px 1px; }
+.phead { grid-column: 1 / -1; font-size: 11px; font-weight: 600; padding: 6px 5px 2px; position: sticky; top: -6px; background: var(--panel); }
 .pc span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* sliders */
@@ -1018,7 +1031,7 @@ body.nl #vecBar.pick { max-height: 32px; overflow: hidden; align-content: flex-s
       <textarea id="datText" spellcheck="false" wrap="off"></textarea>
     </div>
     <div id="view3d" style="display:none">
-      <div class="c3d" id="c3dA"><canvas id="gl"></canvas><span class="tag3d">LDraw</span><div id="texSplit" title="Drag: the fallback faces left of the line, the texture right of it"></div><span class="texTag" id="texTagL"></span><span class="texTag" id="texTagR"></span><div id="baseBar"></div><div class="cap3d muted" id="cap3d"></div></div>
+      <div class="c3d" id="c3dA"><canvas id="gl"></canvas><span class="tag3d">LDraw</span><button class="small" type="button" id="handStk" hidden></button><div id="texSplit" title="Drag: the fallback faces left of the line, the texture right of it"></div><span class="texTag" id="texTagL"></span><span class="texTag" id="texTagR"></span><div id="baseBar"></div><div class="cap3d muted" id="cap3d"></div></div>
       <div class="c3d" id="c3dB"><canvas id="gl2"></canvas><span class="tag3d">Original model</span><div class="cap3d muted" id="cap3dB"></div></div>
       <div id="nlAxes" title="Drag to turn the part. On the part itself, drag turns it (Alt-drag in Edit in 3D), right-drag pans, the wheel zooms"><button type="button" id="nlHome" title="Back to the slanted view" aria-label="Slanted view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8l6-5 6 5M4 7v6h8V7"/></svg></button></div>
     </div>
@@ -1047,6 +1060,7 @@ body.nl #vecBar.pick { max-height: 32px; overflow: hidden; align-content: flex-s
       <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
         <button class="small" id="fitEdit" title="Choose the original part, how the print is laid out on it, and the LDraw part">Change fit…</button>
         <button class="small" id="fitAuto" title="Choose both again automatically">Automatic</button>
+        <button class="small" id="fitHandRow" title="See both models in 3D, and put LEGO's in the right place on the LDraw part yourself" style="display:none">Fit by hand…</button>
         <button class="small" id="fitMore">Details</button>
       </div>
       <div class="hint" id="fitDetails" style="display:none;white-space:pre-line;margin-top:6px"></div>
@@ -1089,6 +1103,7 @@ body.nl #vecBar.pick { max-height: 32px; overflow: hidden; align-content: flex-s
           <option value="geomdump">Refit from original geom UVs</option>
           <option value="lego-new" class="headLay" hidden>Newer head layout</option>
           <option value="lego-old" class="headLay" hidden>Older head layout</option>
+          <option value="lego-full" class="headLay" hidden>Oldest head layout (the face fills the picture)</option>
         </select></label>
       <div class="hint" id="mappingHint"></div>
       <div id="unrollRow" style="display:none;margin-top:8px">
@@ -1597,10 +1612,7 @@ body.nl #vecBar.pick { max-height: 32px; overflow: hidden; align-content: flex-s
       <div class="col">
         <div class="headrow"><b id="bTitle">Pick a set</b><span class="btns"><span class="muted" id="bShown"></span>
           <details id="bPdf" hidden><summary class="small" title="The set's building instructions as PDFs, from LEGO's instructions page">Instructions (PDF)</summary>
-            <div class="bpdfs" id="bPdfList"></div></details>
-          <span id="bModelRow" hidden><select id="bModelFmt" title="One MPD with a submodel per sub-build, or every step in one flat LDR">
-            <option value="mpd">MPD</option><option value="ldr">LDR</option></select>
-          <button type="button" class="small" id="bModel" title="Rebuild the whole set from its 3D instructions as an LDraw model, step by step. Prints and stickers LDraw lacks are made and go into the file">Save as LDraw model</button></span></span></div>
+            <div class="bpdfs" id="bPdfList"></div></details></span></div>
         <div class="bbar">
           <span class="bfilters" id="bFilters"></span>
           <span class="bview">
@@ -1699,8 +1711,26 @@ body.nl #vecBar.pick { max-height: 32px; overflow: hidden; align-content: flex-s
         <span class="hint">The part the print is cut into, or the original geometry itself.</span>
         <input id="fitLdrQ" type="search" placeholder="LDraw part number or name">
         <div class="list" id="fitLdrList"></div>
+        <div style="flex-shrink:0"><button class="small" type="button" id="fitHand" title="See both models in 3D, and move and turn LEGO's until it sits right on the LDraw part">Fit by hand…</button>
+          <span class="hint" id="fitHandMsg"></span></div>
       </div>
     </div>
+    <div class="bd hand">
+      <div id="handStage"><canvas id="handGl"></canvas><span class="muted" id="handWait"></span>
+        <div class="seg" id="handCam"><button type="button" data-c="front">Front</button><button type="button" data-c="right">Side</button><button type="button" data-c="top">Top</button></div></div>
+      <div class="col">
+        <div id="handKey"><div><i style="background:#b9bcc0"></i>LDraw part</div><div><i style="background:#4b86f5"></i>LEGO's model, which you move</div></div>
+        <div><b>Move it</b> <span class="hint">drag an arrow, or type (LDU)</span>
+          <div class="trow"><label class="a0">X <input id="handX" type="number" step="0.5"></label><label class="a1">Y <input id="handY" type="number" step="0.5"></label><label class="a2">Z <input id="handZ" type="number" step="0.5"></label></div></div>
+        <div><b>Turn it</b> <span class="hint">90° at a time</span>
+          <div class="trow"><button class="small a0" type="button" data-turn="0">X</button><button class="small a1" type="button" data-turn="1">Y</button><button class="small a2" type="button" data-turn="2">Z</button></div></div>
+        <div><button class="small" type="button" id="handSnap" title="From roughly right to exactly right: lines the two up from where LEGO's model is now" style="width:100%">Snap into place</button>
+          <button class="small" type="button" id="handStart" title="Put it where the automatic fit has it" style="width:100%;margin-top:6px">Start over</button></div>
+        <div id="handSays"></div>
+      </div>
+    </div>
+    <div class="ft hand"><span class="muted" id="handMsg" style="margin-right:auto"></span>
+      <button type="button" id="handBack">Back</button><button class="primary" type="button" id="handUse">Use this fit</button></div>
     <div class="ft"><span class="muted" id="fitDlgMsg" style="margin-right:auto"></span>
       <button value="cancel">Cancel</button><button class="primary" type="button" id="fitApply">Apply</button></div>
   </form>
@@ -1762,7 +1792,7 @@ body.nl #vecBar.pick { max-height: 32px; overflow: hidden; align-content: flex-s
 
 <div id="picker">
   <div class="head">
-    <input id="psearch" type="search" placeholder="Search colours or code">
+    <input id="psearch" type="search" placeholder="Search colour, code or material">
     <label class="row" style="margin:0"><input id="pPrint" type="checkbox" checked> Print colours only</label>
   </div>
   <div id="pgrid"></div>
@@ -2375,18 +2405,19 @@ function renderPicker() {
     for (let i = list.length - 1; i >= 0; i--) if (firstSet.has(list[i].code)) list.splice(i, 1);
     list.splice(list[0] && list[0].code === null ? 1 : 0, 0, ...top);
   }
-  let headed = false;
+  // a heading over each group: the print's own, then a material each, as in LDConfig.ldr
+  const group = (c) => c.top ? "In this print" : c.code === null ? "" : c.code === 16 ? (top.length ? "The part's own" : "") : c.material || "Other colours";
+  let headed = "";
   for (const c of list) {
     if (printOnly && !c.print && c.code !== pickCur) continue;
-    if (q && !(`${c.code} ${c.name} ${c.finish}`.toLowerCase().includes(q))) continue;
-    if (top.length && (c.top || headed) && headed !== (c.top ? "top" : "rest")) {
-      headed = c.top ? "top" : "rest";
-      const h = document.createElement("div"); h.className = "phead muted";
-      h.textContent = c.top ? "In this print" : "Other colours"; g.append(h);
+    if (q && !(`${c.code} ${c.name} ${c.finish} ${c.material || ""}`.toLowerCase().includes(q))) continue;
+    if (group(c) !== headed) {
+      headed = group(c);
+      const h = document.createElement("div"); h.className = "phead muted"; h.textContent = headed; g.append(h);
     }
     const d = document.createElement("div");
     d.className = "pc" + (c.code === pickCur ? " cur" : "");
-    d.title = c.code === null ? "The colour most of its pixels have, as before it was coloured by hand" : `${c.code} ${c.name}${c.finish ? " (" + c.finish + ")" : ""}`;
+    d.title = c.code === null ? "The colour most of its pixels have, as before it was coloured by hand" : `${c.code} ${c.name}${c.material ? " (" + c.material + ")" : ""}`;
     d.append(swatch(c.hex));
     const s = document.createElement("span"); s.textContent = c.code === null ? c.name : `${c.code} ${c.name}`; d.append(s);
     d.onclick = () => { closePicker(); pickCb(c.code); };
@@ -2615,7 +2646,9 @@ function sayNoFit() {
   $("err").innerHTML = `${esc(f.why)} <button type="button" class="small" id="errFit">Try again</button>`;
   $("errFit").onclick = () => { $("err").textContent = ""; if (S.pkey && P.data) openItem(S.pkey, P.data.folder); else openTexture(f.ref, f.design); };
 }
-async function selectImage(ref, design) {
+// same: the print that is open, opened again (on another part), keeps its settings
+async function selectImage(ref, design, same = false) {
+  if (!same) formShow(NEWPRINT);  // before anything is waited for: a photo's keywords are filled in meanwhile
   T.edits = {}; T.base = {}; S.mirrorAreas = {};
   const t0 = S.items[ref] || {};
   S.noFit = null;
@@ -2833,6 +2866,14 @@ function currentPart() {
   if (v === "ownsticker") return { base: null, part: null, kind: "sticker", own: true };
   return S.parts.find((p) => p.design === v) || {};
 }
+const stkSay = (stk, busy) => $("stkHint").textContent = busy ? "Looking for the part it is stuck on…"
+  : stk.placements ? `Stuck ${stk.placements} time${stk.placements > 1 ? "s" : ""} in the set's model.`
+    : "Not stuck on any part in the fetched models.";
+async function stkLook(ref, stk) {  // its sheet may have been saved without the parts: the app fetches it again once
+  stk.looked = true; stkSay(stk, true);
+  try { stk.placements = (await api("/api/sticker/places", { image: ref })).placements; } catch (e) { stk.looked = false; }
+  if (S.image === ref) stkSay((S.items[ref] || {}).sticker || stk);
+}
 function onPart(reconvert = true) {
   partWas = { design: $("part").value };
   $("customPart").style.display = $("part").value === "custom" ? "grid" : "none";
@@ -2843,8 +2884,7 @@ function onPart(reconvert = true) {
   $("stkRow").style.display = stk || own ? "" : "none";
   for (const id of ["stkFormed", "stkShort", "stkOnPart"]) $(id).closest("label").style.display = own ? "none" : "";
   if (own) { $("stkHint").textContent = ""; ownShow(); }
-  if (stk) $("stkHint").textContent = stk.placements ? `Stuck ${stk.placements} time${stk.placements > 1 ? "s" : ""} in the set's model.`
-    : "Not stuck on any part in the fetched models.";
+  if (stk) { stkSay(stk); if (!stk.placements && !stk.looked) stkLook(S.image, stk); }
   if (!curved()) { S.sides = {}; S.side = null; }
   $("headTypeRow").style.display = isHead() ? "" : "none";
   // LEGO has laid the head's texture out in two ways; the app goes by the picture's shape, and these say otherwise
@@ -3129,7 +3169,8 @@ function showFit() {
   if (!f) return;
   $("fitMsg").textContent = f.original ? (f.override === "original" ? f.reason
     : `${f.reason}, so the part is built from the original geometry.`)
-    : `${f.reason} · ${pct(f.coverage)} of the print on it`;
+    : `${f.hand ? f.reason.replace("Fitted to", "Placed by hand on") : f.reason} · ${pct(f.coverage)} of the print on it`;
+  $("fitHandRow").style.display = handPart(p) && (f.original ? f.override !== "original" : Math.min(...Object.values(f.coverage || { a: 1 })) < 0.9) ? "" : "none";
   $("fitObjMsg").textContent = `Original part: ${baseDesign(f.stem)}${f.source_name ? ` (${f.source_name})` : ""}`
     + (f.revision ? ` · mesh revision ${f.revision}` : "") + (f.stem_override ? " — your choice" : "");
   $("fitDetails").textContent = (f.tried || []).map((t) => `${t.part}.dat${t.subdivide ? " (subdivided)" : ""}: `
@@ -3153,7 +3194,7 @@ $("fitMore").onclick = () => { const d = $("fitDetails"); d.style.display = d.st
 
 /* Both sides are picked the same way: a debounced search over a list of options, with the
    automatic choice (and, for LDraw, the original geometry) always on top. */
-const FIT = { stem: null, ldraw: null, custom: false, obj: null, rev: "", was: "", uv: null, lays: [] };
+const FIT = { stem: null, ldraw: null, custom: false, obj: null, rev: "", was: "", uv: null, lays: [], hand: null };
 const fitOpt = (v, nm, sub, tag, sel) => `<div class="opt${sel ? " sel" : ""}" data-v="${esc(v ?? "")}">`
   + `<div><div class="nm">${esc(nm)}</div><div class="sub">${esc(sub)}</div></div>`
   + (tag ? `<span class="src">${esc(tag)}</span>` : "<span></span>") + "</div>";
@@ -3169,7 +3210,7 @@ function fitSearch(input, list, load) {
   $(list).onclick = (e) => { const o = e.target.closest(".opt"); if (o) { pickFit(list, o.dataset.v || null); run(); } };
   return run;
 }
-function pickFit(list, v) { if (list === "fitObjList") FIT.stem = v; else FIT.ldraw = v; }
+function pickFit(list, v) { if (list === "fitObjList") FIT.stem = v; else FIT.ldraw = v; fitHandSay(null); }
 
 const showObjs = fitSearch("fitObjQ", "fitObjList", async (q) => {
   const rows = withPinned(await api("/api/original/search?q=" + encodeURIComponent(q)).catch(() => []),
@@ -3207,6 +3248,7 @@ $("fitEdit").onclick = () => {
   $("fitDlgMsg").textContent = FIT.custom ? "The part keeps its name and what you drew on its prints."
     : "Both sides are applied together; leave either on Automatic to let the fit choose it.";
   FIT.uv = p.fit.uv || null; FIT.lays = [];
+  $("fitDlg").classList.remove("byhand"); fitHandSay(p.fit.hand || null);
   showObjs(); showLdraws(); showRevs(); loadLays(false);
   $("fitDlg").showModal();
 };
@@ -3247,7 +3289,7 @@ $("fitLayList").onclick = (e) => {
 };
 $("fitLayAll").onclick = () => loadLays(true);
 $("fitRev").onchange = () => { FIT.uv = null; showLays(); };  // the layout picked was the other mesh's
-const fitPins = () => JSON.stringify([FIT.ldraw, FIT.stem, FIT.uv, ["X", "Y", "Z"].map((a) => $("fitTurn" + a).value)]);
+const fitPins = () => JSON.stringify([FIT.hand, FIT.ldraw, FIT.stem, FIT.uv, ["X", "Y", "Z"].map((a) => $("fitTurn" + a).value)]);
 async function showRevs() {
   const image = S.image;
   FIT.rev = $("fitRev").value = ""; FIT.was = fitPins(); $("fitRevBox").style.display = "none";
@@ -3274,11 +3316,11 @@ async function setRevision(revision) {
     settled(image, j.design);
     V.origFor = null; ASM.ldraw = {};
     $("err").textContent = "";
-    if (key) await openItem(key); else await selectImage(image, j.design);
+    if (key) await openItem(key); else await selectImage(image, j.design, true);
     loadList(); loadFamilies();
   } catch (e) { $("err").textContent = e.message; }
 }
-$("fitApply").onclick = () => { $("fitDlg").close(); if (FIT.custom) return refitCustom(); if ($("fitRev").value !== FIT.rev) return setRevision($("fitRev").value); refit(FIT.ldraw, FIT.stem, ["X", "Y", "Z"].map((a) => +$("fitTurn" + a).value), FIT.uv); };
+$("fitApply").onclick = () => { $("fitDlg").close(); if (FIT.custom) return refitCustom(); if ($("fitRev").value !== FIT.rev) return setRevision($("fitRev").value); refit(FIT.ldraw, FIT.stem, fitTurns(), FIT.uv, FIT.hand); };
 $("fitAuto").onclick = () => refit(null, null);
 
 // A custom part's LDraw part and, when another was picked, its mesh (releases #53)
@@ -3287,7 +3329,7 @@ async function refitCustom() {
   if (!p.custom) return;
   const ldraw = FIT.ldraw && FIT.ldraw !== "original" ? FIT.ldraw : null;
   try {
-    const j = await fitJob("/api/custom/refit", { design: p.design, ldraw, obj: FIT.obj },
+    const j = await fitJob("/api/custom/refit", { design: p.design, ldraw, obj: FIT.obj, hand: FIT.obj ? null : FIT.hand },
       ldraw ? `Fitting the print to ${ldraw.replace(/\.dat$/i, "")}.dat` : "Building the part from its mesh", { cancel: false, hint: "The part keeps its name and its prints." });
     S.parts[S.parts.findIndex((x) => x.design === p.design)] = j.part;
     const o = [...$("part").options].find((o) => o.value === p.design);
@@ -3297,16 +3339,16 @@ async function refitCustom() {
     onPart();
   } catch (e) { $("err").textContent = e.message; }
 }
-async function refit(ldraw, stem, turn = [0, 0, 0], uv = null) {
+async function refit(ldraw, stem, turn = [0, 0, 0], uv = null, hand = null) {
   const p = currentPart();
   if (!p.fit || p.custom) return;
-  const title = turn.some(Boolean) && ldraw !== "original" ? "Fitting the turned part"
+  const title = hand ? "Cutting the print into the part where you placed it" : turn.some(Boolean) && ldraw !== "original" ? "Fitting the turned part"
     : ldraw === "original" ? "Building the part from its original geometry"
     : ldraw ? `Fitting the print to ${ldraw.replace(/\.dat$/i, "")}.dat`
       : stem ? `Fitting the print to the geometry of ${stem}` : uv ? "Fitting the print with the chosen texture layout" : "Fitting the part automatically";
   try {
     // no cancel: the choice is saved before the fit, and the part shown must be the one fitted to it
-    const j = await fitJob("/api/autopart/override", { design: p.design, ldraw, stem, turn, uv, image: S.image }, title,
+    const j = await fitJob("/api/autopart/override", { design: p.design, ldraw, stem, turn, uv, hand, image: S.image }, title,
       { cancel: false, hint: "Fitted once for this choice: switching back to it later is instant." });
     S.parts[S.parts.findIndex((x) => x.design === p.design)] = j.part;
     const o = [...$("part").options].find((o) => o.value === p.design);
@@ -3315,6 +3357,205 @@ async function refit(ldraw, stem, turn = [0, 0, 0], uv = null) {
     $("err").textContent = "";
     onPart();
   } catch (e) { $("err").textContent = e.message; }
+}
+
+/* ---------- fitting by hand: LEGO's model moved and turned on the LDraw part (handfit.py) ---------- */
+// place: {R, t}, a point p of LEGO's model lands at R p + t, both in LDraw's axes (Y down)
+const BH = { run: 0, req: null, use: null, d: null, place: null, view: null, yaw: -0.5, pitch: 0.4, dist: 100, grab: null, sayT: 0, saySeq: 0 };
+const HAND_HUE = [0xd63b4b, 0x56921e, 0x3078e6];
+const fitTurns = () => ["X", "Y", "Z"].map((a) => +$("fitTurn" + a).value);
+// The LDraw part to place it on: the one picked, the one it is on, or the one that came nearest
+function handPart(p, picked) {
+  const f = p && p.fit;
+  if (!f) return "";
+  if (picked && picked !== "original") return picked;
+  if (!f.original) return p.part.replace(/-rev\w+$/i, "");
+  const least = (t) => Math.min(...Object.values(t.coverage));
+  const near = (f.tried || []).filter((t) => t.coverage).sort((a, b) => least(b) - least(a))[0];
+  return near ? near.part : ((f.tried || [])[0] || {}).part || "";
+}
+function fitHandSay(hand) {  // another part, mesh or turn is another fit: the place made by hand goes
+  const had = FIT.hand; FIT.hand = hand;
+  $("fitHandMsg").textContent = hand ? "Placed by hand." : had ? "Lined up automatically again when you apply." : "";
+}
+for (const a of ["X", "Y", "Z"]) $("fitTurn" + a).onchange = () => fitHandSay(null);
+$("fitHand").onclick = () => {
+  const p = currentPart(), part = handPart(p, FIT.ldraw), say = (t) => { $("fitHandMsg").textContent = t; };
+  if (!part || (FIT.custom && FIT.ldraw === "original")) return say("Pick an LDraw part above first.");
+  if (FIT.obj) return say("Apply the new mesh first.");
+  if ($("fitRev").value !== FIT.rev) return say("Apply the mesh revision first.");
+  handOpen({ stem: FIT.stem || p.fit.stem, part, custom: FIT.custom, design: p.design, image: S.image, turn: fitTurns(), place: FIT.hand,
+             ...(FIT.custom ? { sides: Object.fromEntries(Object.entries(S.sides).filter(([, v]) => v && v.image).map(([f, v]) => [f, v.image])) } : {}) },
+    (place) => { FIT.ldraw = part; FIT.hand = place; $("fitDlg").close(); if (FIT.custom) refitCustom(); else refit(part, FIT.stem, fitTurns(), FIT.uv, place); }, true);
+};
+$("fitHandRow").onclick = () => { $("fitEdit").onclick(); $("fitHand").onclick(); };
+// A part its stickers could not be put on: kept for every sticker on it
+function handSticker(h, then) {
+  handOpen({ stem: h.stem, part: h.part }, async (place) => {
+    $("handUse").disabled = true;
+    try { await api("/api/hand/keep", { stem: h.stem, part: h.part, place }); $("fitDlg").close(); then(); }
+    catch (e) { $("handMsg").textContent = e.message; }
+    $("handUse").disabled = false;
+  }, false);
+}
+async function handOpen(req, use, back) {
+  const run = ++BH.run;
+  Object.assign(BH, { req, use, d: null, place: null, grab: null });
+  $("fitDlgTitle").textContent = `Place LEGO's model of ${baseDesign(req.stem)} on ${req.part}.dat`;
+  $("handBack").textContent = back ? "Back" : "Cancel"; BH.back = back;
+  $("handMsg").textContent = ""; $("handSays").textContent = ""; $("handWait").textContent = "Reading both models…"; handBusy(true);
+  $("fitDlg").classList.add("byhand");
+  if (!$("fitDlg").open) $("fitDlg").showModal();
+  if (!BH.view) {
+    BH.view = makeView($("handGl")); BH.cam = new THREE.PerspectiveCamera(30, 1, 0.1, 20000);
+    new ResizeObserver(() => handDraw()).observe($("handStage"));
+  }
+  disposeGroup(BH.view); handDraw();
+  try {
+    const d = await fitJob("/api/hand/view", req, "Reading both models", { cancel: false, hint: "Finding the best starting point." });
+    if (run !== BH.run) return;
+    BH.d = d; BH.place = d.place; $("handWait").textContent = "";
+    handBuild(); handBusy(false); handPut(d.place, d.measure);
+  } catch (e) { if (run === BH.run) $("handWait").textContent = e.message; }
+}
+function handBusy(on) { for (const b of $("fitDlg").querySelectorAll(".bd.hand button, .bd.hand input, #handUse")) b.disabled = on; }
+function handBuild() {
+  const d = BH.d, g = new THREE.Group(), lego = new THREE.Group();
+  g.rotation.x = Math.PI;  // LDraw is -Y up
+  const geo = (pos, uv) => {
+    const b = new THREE.BufferGeometry(); b.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+    if (uv) b.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uv), 2));
+    b.computeVertexNormals(); return b;
+  };
+  const base = geo(d.ldraw), lines = new THREE.BufferGeometry();
+  lines.setAttribute("position", new THREE.BufferAttribute(new Float32Array(d.lines), 3));
+  g.add(new THREE.Mesh(base, new THREE.MeshLambertMaterial({ color: 0xb9bcc0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 })),
+    new THREE.LineSegments(lines, new THREE.LineBasicMaterial({ color: 0x222222 })));
+  for (const o of d.objects) {
+    lego.add(new THREE.Mesh(geo(o.tris), new THREE.MeshLambertMaterial({ color: 0x4b86f5, side: THREE.DoubleSide, transparent: true, opacity: 0.38, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })));
+    if (!o.texture) continue;
+    const m = new THREE.Mesh(geo(o.tris, o.uvs), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false, visible: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    m.renderOrder = 2; lego.add(m);
+    new THREE.TextureLoader().load("/img/" + encodeURIComponent(o.texture), (t) => { m.material.map = t; m.material.visible = true; m.material.needsUpdate = true; handDraw(); });
+  }
+  lego.matrixAutoUpdate = false; g.add(lego);
+  const arrows = new THREE.Group();
+  HAND_HUE.forEach((color, i) => {
+    const mat = new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true });
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.8, 10), mat), tip = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.22, 16), mat), a = new THREE.Group();
+    rod.position.y = 0.4; tip.position.y = 0.9; rod.renderOrder = tip.renderOrder = 5; a.add(rod, tip);
+    if (i === 0) a.rotation.z = -Math.PI / 2; else if (i === 2) a.rotation.x = Math.PI / 2;
+    arrows.add(a);
+  });
+  g.add(arrows);
+  base.computeBoundingSphere();
+  Object.assign(BH, { lego, arrows, mid: base.boundingSphere.center.clone().applyEuler(g.rotation), yaw: -0.5, pitch: 0.4, dist: Math.max(4, base.boundingSphere.radius) * 5 });
+  BH.view.group = g; BH.view.scene.add(g);
+}
+const handTimes = (R, v) => R.map((r) => r[0] * v[0] + r[1] * v[1] + r[2] * v[2]);
+const handMid = (pl) => handTimes(pl.R, BH.d.middle).map((v, i) => v + pl.t[i]);  // the middle of LEGO's model, as placed
+function handPut(place, measure) {
+  BH.place = place;
+  const { R, t } = place, c = handMid(place), from = handMid(BH.d.start);
+  BH.lego.matrix.set(...R[0], t[0], ...R[1], t[1], ...R[2], t[2], 0, 0, 0, 1); BH.lego.matrixWorldNeedsUpdate = true;
+  BH.arrows.position.set(...c);
+  ["X", "Y", "Z"].forEach((a, i) => { const el = $("hand" + a); if (document.activeElement !== el) el.value = +(c[i] - from[i]).toFixed(2); });
+  handDraw();
+  clearTimeout(BH.sayT); const n = ++BH.saySeq;
+  if (measure) return handSay(measure);
+  BH.sayT = setTimeout(async () => {
+    try { const m = await api("/api/hand/measure", { ...BH.req, place }); if (n === BH.saySeq) handSay(m); } catch (e) { if (n === BH.saySeq) $("handMsg").textContent = e.message; }
+  }, 180);
+}
+function handSay(m) {
+  $("handSays").classList.toggle("poor", !m.good);
+  $("handSays").textContent = `${Math.round(m.on * 100)}% of the two surfaces lie together.` + (m.good ? "" : " That is little: check that it sits right. You can use it all the same.");
+}
+function handDraw() {
+  const box = $("handStage"), w = box.clientWidth, h = box.clientHeight, v = BH.view;
+  if (!v || !w || !h) return;
+  v.renderer.setSize(w, h, false);
+  const cam = BH.cam, m = BH.mid || new THREE.Vector3();
+  cam.aspect = w / h; cam.updateProjectionMatrix();
+  cam.position.set(m.x + BH.dist * Math.sin(BH.yaw) * Math.cos(BH.pitch), m.y + BH.dist * Math.sin(BH.pitch), m.z + BH.dist * Math.cos(BH.yaw) * Math.cos(BH.pitch));
+  cam.lookAt(m); cam.updateMatrixWorld();
+  if (BH.arrows) BH.arrows.scale.setScalar(BH.dist * 0.13);  // as large on the screen at any distance
+  v.light.position.copy(cam.position); v.light.target.position.copy(m); v.light.target.updateMatrixWorld();
+  v.renderer.render(v.scene, cam);
+}
+// An arrow on the screen: where it starts and where it ends, in pixels of the canvas
+function handArrow(i) {
+  const b = $("handGl").getBoundingClientRect(), g = BH.view.group, c = handMid(BH.place), tip = c.map((v, k) => v + (k === i ? BH.dist * 0.13 : 0));
+  g.updateMatrixWorld(true);
+  return [c, tip].map((p) => { const q = new THREE.Vector3(...p).applyMatrix4(g.matrixWorld).project(BH.cam); return [(q.x + 1) / 2 * b.width + b.left, (1 - q.y) / 2 * b.height + b.top]; });
+}
+function handArrowAt(e) {
+  if (!BH.place) return -1;
+  let best = -1, near = 10;
+  for (let i = 0; i < 3; i++) {
+    const [a, b] = handArrow(i), d = [b[0] - a[0], b[1] - a[1]], l2 = d[0] ** 2 + d[1] ** 2;
+    if (l2 < 150) continue;  // it points at the viewer: a drag would say nothing
+    const k = Math.max(0.2, Math.min(1.08, ((e.clientX - a[0]) * d[0] + (e.clientY - a[1]) * d[1]) / l2));
+    const off = Math.hypot(e.clientX - a[0] - k * d[0], e.clientY - a[1] - k * d[1]);
+    if (off < near) { near = off; best = i; }
+  }
+  return best;
+}
+{
+  const c = $("handGl"); let drag = null;
+  const shift = (i, by) => handPut({ R: BH.place.R, t: BH.place.t.map((v, k) => k === i ? v + by : v) });
+  c.addEventListener("contextmenu", (e) => e.preventDefault());
+  c.onpointerdown = (e) => {
+    const i = e.button === 0 ? handArrowAt(e) : -1;
+    drag = { x: e.clientX, y: e.clientY, i, pan: e.button === 2 || e.shiftKey };
+    if (document.activeElement && document.activeElement.closest(".bd.hand")) document.activeElement.blur();
+    if (i >= 0) { const [a, b] = handArrow(i); drag.d = [b[0] - a[0], b[1] - a[1]]; drag.long = BH.dist * 0.13; drag.from = BH.place; }
+    c.setPointerCapture(e.pointerId); c.style.cursor = "grabbing";
+  };
+  c.onpointermove = (e) => {
+    if (!drag) { c.style.cursor = handArrowAt(e) >= 0 ? "pointer" : "grab"; return; }
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (drag.i >= 0) {
+      const by = (dx * drag.d[0] + dy * drag.d[1]) / (drag.d[0] ** 2 + drag.d[1] ** 2) * drag.long;
+      BH.place = drag.from; return shift(drag.i, by);
+    }
+    drag.x = e.clientX; drag.y = e.clientY;
+    if (drag.pan && BH.mid) {
+      const k = 0.54 * BH.dist / c.clientHeight, side = new THREE.Vector3().setFromMatrixColumn(BH.cam.matrix, 0), up = new THREE.Vector3().setFromMatrixColumn(BH.cam.matrix, 1);
+      BH.mid.addScaledVector(side, -dx * k).addScaledVector(up, dy * k);
+    } else { BH.yaw -= dx * 0.01; BH.pitch = Math.max(-1.55, Math.min(1.55, BH.pitch + dy * 0.01)); }
+    handDraw();
+  };
+  c.onpointerup = c.onpointercancel = () => { drag = null; c.style.cursor = "grab"; };
+  c.addEventListener("wheel", (e) => { e.preventDefault(); BH.dist *= Math.exp(e.deltaY * 0.001); handDraw(); }, { passive: false });
+  ["X", "Y", "Z"].forEach((a, i) => { $("hand" + a).oninput = () => {
+    const v = parseFloat($("hand" + a).value);
+    if (BH.place && Number.isFinite(v) && Math.abs(v) < 1e4) shift(i, v - (handMid(BH.place)[i] - handMid(BH.d.start)[i]));
+  }; });
+  for (const b of $("fitDlg").querySelectorAll("[data-turn]")) b.onclick = () => {
+    const i = +b.dataset.turn, j = (i + 1) % 3, k = (i + 2) % 3, { R } = BH.place, mid = handMid(BH.place);
+    const Q = R.map((r) => [...r]);  // a quarter turn about axis i, and it stays where it is
+    Q[j] = R[k].map((v) => -v + 0); Q[k] = [...R[j]];
+    const at = handTimes(Q, BH.d.middle);
+    handPut({ R: Q, t: mid.map((v, n) => v - at[n]) });
+  };
+  for (const b of $("handCam").children) b.onclick = () => { [BH.yaw, BH.pitch] = { front: [0, 0], right: [Math.PI / 2, 0], top: [0, 1.5] }[b.dataset.c]; handDraw(); };
+  $("handStart").onclick = () => handPut(BH.d.start);
+  $("handSnap").onclick = async () => {
+    const run = BH.run; handBusy(true); $("handMsg").textContent = "Lining it up…";
+    try { const r = await api("/api/hand/snap", { ...BH.req, place: BH.place }); if (run === BH.run) { handPut(r.place, r.measure); $("handMsg").textContent = ""; } }
+    catch (e) { $("handMsg").textContent = e.message; }
+    if (run === BH.run) handBusy(false);
+  };
+  $("handUse").onclick = () => BH.place && BH.use(BH.place);
+  $("handBack").onclick = () => {
+    BH.run++;
+    if (!BH.back) return $("fitDlg").close();
+    $("fitDlg").classList.remove("byhand"); const p = currentPart(); $("fitDlgTitle").textContent = `How ${p.label || p.design} is fitted`;
+  };
+  $("fitDlg").addEventListener("close", () => { BH.run++; $("fitDlg").classList.remove("byhand"); });
+  // Enter in a number would press the form's first button, which closes the dialog
+  $("fitDlg").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.closest(".bd.hand input")) e.preventDefault(); });
 }
 
 /* ---------- options ---------- */
@@ -3969,6 +4210,11 @@ $("save").onclick = async () => {
       if (color === "bad") el.style.color = "var(--bad)";
       el.textContent = txt; $("saved").append(el);
     }
+    for (const h of j.by_hand || []) {
+      const b = document.createElement("button"); b.className = "small"; b.style.marginTop = "6px"; b.textContent = `Place part ${h.stem} by hand…`;
+      b.title = "Put LEGO's model of the part on the LDraw part yourself; then the sticker is saved again";
+      b.onclick = () => handSticker(h, () => $("save").click()); $("saved").append(b);
+    }
     if (j.item) {
       mergeItem(j.item, j.counts);
       const next = nextTodo(key);
@@ -4380,10 +4626,10 @@ function vecDown(e) {
   const onPoint = t.classList && t.classList.contains("vp");
   // Ctrl/Cmd-click more points (with one selected) for M and S, again to take one out; a Mac's
   // Ctrl-click is a right click
-  if (onPoint && pick && VE.sel && (e.button === 0 || e.button === 2)) {
+  if (onPoint && pick && !e.altKey && VE.sel && (e.button === 0 || e.button === 2)) {
     togglePick({ ci: +t.dataset.ci, k: +t.dataset.k }); VE.drag = null; drawDots(); return;
   }
-  if (e.button === 0 && !pick && onPoint) {
+  if (e.button === 0 && !pick && !e.altKey && onPoint) {
     const ci = +t.dataset.ci, k = +t.dataset.k, picks = vecPicks();
     // one of several selected points (a box, Ctrl/Cmd-clicks): the drag moves them all, by the same amount
     if (picks.length > 1 && picks.some((s) => pickKey(s) === pickKey({ ci, k }))) {
@@ -4401,14 +4647,14 @@ function vecDown(e) {
     return;
   }
   if (e.button !== 0 && !(e.button === 2 && e.ctrlKey)) {  // right or middle drag pans (a Mac's Ctrl-click is a right click)
-    VE.pan = { x: e.clientX, y: e.clientY, zx: Z.x, zy: Z.y, moved: false };
+    VE.pan = { x: e.clientX, y: e.clientY, zx: Z.x, zy: Z.y, moved: false, on: t };  // (on: what a click there is on, for the menu)
     VE.el.svg.classList.add("panning");
     return;
   }
   // left: a click selects the segment of the line under it, between its two points (Ctrl/Cmd adds
-  // one or takes it out; a click on the only segment selected takes the whole line), a drag draws a box
+  // one or takes it out; a click on the only segment selected, or Alt-click, takes the whole line), a drag draws a box
   const line = t.classList && (t.classList.contains("vh") || t.classList.contains("vp")) ? +t.dataset.ci : null;
-  VE.box = { x: e.clientX, y: e.clientY, p0: svgPoint(e), line, add: pick, el: null, o3: e.o3 || null };
+  VE.box = { x: e.clientX, y: e.clientY, p0: svgPoint(e), line, add: pick, whole: !!e.altKey, el: null, o3: e.o3 || null };
 }
 // Shift held: a drag goes straight across or straight down from where it started (releases #31).
 // The way it first moves a few screen px picks which, and it stays locked to that until Shift is let go.
@@ -4427,6 +4673,7 @@ function vecMove(e) {
   O3.ptr = !!e.o3;
   if (e.o3 && !e.px && !VE.box) return;  // off the print on the part: things stay where they were
   VE.mouse = svgPoint(e);
+  if (VE.fresh) vecFresh();
   if (VE.xf) return xfMove(e);
   if (VE.bevel) return bevelMove(VE.mouse);
   if (VE.draw) { VE.draw.at = svgPoint(e); drawDraft(); }
@@ -4485,11 +4732,18 @@ function clickLine(ci, p, add) {
   if (both) set(picks.filter((s) => pickKey(s) !== ka && pickKey(s) !== kb));
   else set([...picks, ...[A, B].filter((s) => !have.has(pickKey(s)))]);
 }
-function vecUp() {
+// Alt-click, as Blender's loop select: the whole line at once; with Ctrl/Cmd it is added, or taken out.
+function takeLine(ci, add) {
+  if (!add) { VE.sel = VE.sel2 = null; VE.more = []; }
+  selectLine(ci, add);
+}
+function vecUp(e) {
+  const P = VE.pan, menu = e && e.type === "pointerup" && e.button === 2 && P && Math.hypot(e.clientX - P.x, e.clientY - P.y) < 4;
   if (VE.drag && VE.drag.moved) commitVectors();
   else if (VE.box) {
     const b = VE.box;
-    if (!b.el && b.line !== null) clickLine(b.line, b.p0, b.add);
+    if (!b.el && b.line !== null && b.whole) takeLine(b.line, b.add);
+    else if (!b.el && b.line !== null) clickLine(b.line, b.p0, b.add);
     else if (!b.add) { VE.sel = VE.sel2 = null; VE.more = []; }
     if (b.el) {  // the lines wholly inside the box, and the points inside it (for Merge)
       b.el.remove();
@@ -4512,6 +4766,7 @@ function vecUp() {
   VE.drag = null; VE.pan = null; VE.box = null;
   VE.el && VE.el.svg.classList.remove("panning");
   if (VE.later && !refreshVectors()) render();  // a result came in during the drag
+  else if (menu) { const p = svgPoint(e), t = P.on; vecMenu(e, p, t); }
 }
 function vecWheel(e) {
   e.preventDefault();
@@ -4522,11 +4777,17 @@ function vecWheel(e) {
 // Double-click a line: a new point where it was clicked. The svg holds the pointer (for dragging),
 // so the event's target is the svg itself: the line is the nearest one within a few screen px.
 function vecDbl(e) {
-  if (VE.draw) return;
+  if (VE.draw || e.altKey) return;
   if (e.target.classList && e.target.classList.contains("vp")) return;
   const p = svgPoint(e), reach = 6 * unit();
   const near = (q) => (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 <= reach * reach;
   if (vecPicks().some((s) => near(VE.vec.chains[s.ci].pts[s.k]))) return openXYZ();  // on a selected point
+  const at = lineSpot(p, reach);
+  if (at) addPoint(at);
+}
+// Where a new point goes for a mouse at px p: on the nearest line within reach, between two of its
+// points: {ci, k (the point before it), q (its place), dd}, or null.
+function lineSpot(p, reach) {
   let best = null;
   VE.vec.chains.forEach((c, ci) => {
     if (mirrorLocked(ci)) return;
@@ -4537,13 +4798,26 @@ function vecDbl(e) {
       if (s > 0 && s < 1 && dd <= reach * reach && (!best || dd < best.dd)) best = { ci, k, q, dd };
     }
   });
-  if (!best) return;
-  const ci = best.ci, c = VE.vec.chains[ci];
-  const onBorder = c.left < 0 || c.right < 0;
-  c.pts.splice(best.k + 1, 0, onBorder ? constrain(c.pts[best.k], best.q) : best.q.map((v) => Math.round(v * 1000) / 1000));
-  VE.sel = { ci, k: best.k + 1 }; VE.sel2 = null; VE.more = [];
+  return best;
+}
+// The new point is all that is selected then: not the line too, which a double-click's two clicks
+// took, or Delete would take the line.
+function addPoint({ ci, k, q }) {
+  const c = VE.vec.chains[ci], onBorder = c.left < 0 || c.right < 0;
+  c.pts.splice(k + 1, 0, onBorder ? constrain(c.pts[k], q) : q.map((v) => Math.round(v * 1000) / 1000));
+  VE.sel = { ci, k: k + 1 }; VE.sel2 = null; VE.more = [];
+  selectLine(null);
   drawVectors([ci]);  // show it now, not on the next click
   commitVectors();
+  if (show3d()) o3Soon();
+}
+// The key (I): on the line the mouse is over.
+function insertPoint() {
+  if (VE.draw) return;
+  const at = VE.mouse && lineSpot(VE.mouse, 10 * unit());
+  if (!at) return $("err").textContent = `Add point: put the mouse over a line, then press ${keyLabel(actionKey("insert"))}.`;
+  $("err").textContent = "";
+  addPoint(at);
 }
 // The selected points, first one first; a junction (or a loop's first point) counts once.
 const pickKey = (s) => { const c = VE.vec.chains[s.ci]; return isEnd(c, s.k) ? "p" + c.pts[s.k].join(",") : s.ci + ":" + s.k; };
@@ -4734,7 +5008,9 @@ function mergeSelected() {
     if (left.length < 2) break;
   }
   if (left.length === n0) return err(last);
-  VE.sel = VE.sel2 = null; VE.more = [];
+  // what came of it is selected, ready to move
+  const now = left.map(find).filter(Boolean);
+  VE.sel = now[0] || null; VE.sel2 = now[1] || null; VE.more = now.slice(2);
   err(left.length > 1 ? `Merged ${n0 - left.length + 1} of the ${n0} points; the others can't merge with them. ${last}` : "");
   buildLines();
   commitVectors();
@@ -6642,10 +6918,12 @@ const barBtn = (keys, name, i) => `<button type="button" data-i="${i}">${keys.ma
 const actBtn = (act, name, i) => barBtn(act ? keyParts(actionKey(act)) : [], name, i);
 // After the tool that asked is done (its selection may still be on lines it took away).
 function vecBarSoon() { clearTimeout(VE.barT); VE.barT = setTimeout(drawVecBar); }
+function vecCan() { const paths = loopPaths(); return { n: vecPicks().length, lines: VE.lines.size, loop: Array.isArray(paths) && paths.length > 0 }; }
+function vecRun(t, shiftKey) { if (t[0]) $(t[0]).dispatchEvent(new MouseEvent("click", { shiftKey })); else t[4](); }  // Shift-Mirror
 function drawVecBar() {
   const bar = $("vecBar");
   if (!vecEditing() || !VE.el || (S.view === "vectors" && !VE.el.svg.isConnected) || VE.drag) return;
-  const paths = loopPaths(), c = { n: vecPicks().length, lines: VE.lines.size, loop: Array.isArray(paths) && paths.length > 0 };
+  const c = vecCan();
   const on = VTOOLS.map(([id, , , can]) => {
     const yes = !!can(c);
     if (id) $(id).disabled = !yes;
@@ -6661,6 +6939,7 @@ function drawVecBar() {
       + (c.lines ? `<span class="mo"><b>Shift</b>-Mirror: across the selection's own middle</span>` : "")
     : (nlOn() && o3On() && S.view !== "vectors" ? `<span class="mo"><b>Alt-drag</b> turns the part</span>` : "") + `<span class="mo"><b>Drag</b> a point moves it (<b>Shift</b>: straight across or down)</span><span class="mo"><b>Click</b> a line selects it</span>`
       + `<span class="mo"><b>Drag</b> empty space selects</span><span class="mo"><b>Double-click</b> a line adds a point</span>`
+      + `<span class="mo"><b>Alt-click</b> takes the whole line</span><span class="mo"><b>Right-click</b> for a menu</span>`
       + `<span class="mo"><b>Right-drag</b> pans</span><span class="mo"><b>Wheel</b> zooms</span>`;
   const D = VE.draw, BV = VE.bevel, XF = VE.xf;
   let html = VE.paint ? `<span class="lb">Colour an area</span><span class="mo"><b>Click</b> an area to choose its colour</span>`
@@ -6691,9 +6970,66 @@ $("vecBar").addEventListener("click", (e) => {
   else if (i === -11) drawStop();
   else if (i === -12) paintSet(false);
   else if (i < 0) VENDS[-1 - i][3]();
-  else if (VTOOLS[i][0]) $(VTOOLS[i][0]).dispatchEvent(new MouseEvent("click", { shiftKey: e.shiftKey }));  // Shift-Mirror
-  else VTOOLS[i][4]();
+  else vecRun(VTOOLS[i], e.shiftKey);
 });
+/* A right click that doesn't drag: the tools for what is under the mouse, or for the selection it is
+   part of. Named as in VTOOLS (its button, or its key action), and there only when they apply. */
+const VMENU = [
+  ["vecGrab", "vecRotate", "vecScale", "vecDup", "vecPos"],
+  ["vecMerge", "vecStraight", "vecConnect", "vecCut", "vecAlignH", "vecAlignV", "vecAlignLine"],
+  ["vecCircle", "vecRect", "vecBevel", "vecRelax", "vecSpace"],
+  ["vecFollow", "vecDissolve", "vecPin", "vecMirrorLR", "vecMirrorRL", "vecMirrorPart", "vecText"],
+  ["between"],
+  ["delete", "vecRemove"],
+];
+const VMENU_NAME = { between: "Select up to junctions", delete: "Delete points" };
+// e: the click; p: the px it was at; t: what it was on (a point, a line), as vecDown's target.
+function vecMenu(e, p, t) {
+  if (VE.paint || VE.draw || VE.xf || VE.bevel || !VE.vec) return;
+  const is = (c) => !!(t && t.classList && t.classList.contains(c)), ch = VE.vec.chains;
+  const ci = (is("vp") || is("vh")) && ch[+t.dataset.ci] ? +t.dataset.ci : null;
+  const have = new Set(vecPicks().map(pickKey));
+  if (ci !== null && is("vp")) {
+    const s = { ci, k: +t.dataset.k };
+    if (!have.has(pickKey(s)) && !linked(ci, s.k).some(([o]) => VE.lines.has(o))) { setPicks([s]); selectLine(null); }
+  } else if (ci !== null && !VE.lines.has(ci)) {
+    const k = segmentAt(ci, p);
+    if (!have.has(pickKey({ ci, k })) || !have.has(pickKey({ ci, k: k + 1 }))) clickLine(ci, p, false);
+  }
+  drawDots(); drawVecBar();
+  const c = vecCan(), key = (a) => a ? keyLabel(actionKey(a)) : "", R = p ? areaAt(p) : null, at = { clientX: e.clientX, clientY: e.clientY };
+  const spot = is("vh") && p ? lineSpot(p, 10 * unit()) : null;
+  const what = [c.n && `${c.n} point${c.n > 1 ? "s" : ""}`, c.lines && `${c.lines} line${c.lines > 1 ? "s" : ""}`].filter(Boolean).join(" · ");
+  const groups = [[
+    ...(spot ? [["Add point here", () => addPoint(spot), key("insert")]] : []),
+    ...(ci !== null && is("vh") && !(VE.lines.has(ci) && c.lines === 1 && !c.n) ? [["Select whole line", () => { takeLine(ci, false); drawDots(); }, "Alt-click"]] : []),
+  ]];
+  for (const g of VMENU) groups.push(g.map((id) => VTOOLS.find((x) => (x[0] || x[1]) === id)).filter((x) => x[3](c))
+    .map((x) => [!x[0] && VMENU_NAME[x[1]] || x[2], (ev) => { VE.fresh = true; vecRun(x, ev.shiftKey); if (!VE.xf && !VE.bevel) VE.fresh = false; }, key(x[1])]));
+  if (ci === null) groups.push(R !== null ? [
+    ["Colour this area…", () => setTimeout(() => colourArea(R, at))],
+    ["Select its outline", () => {
+      setPicks([]); VE.lines.clear();
+      ch.forEach((o, i) => { if ((o.left === R || o.right === R) && !mirrorLocked(i)) VE.lines.add(i); });
+      selectLine(null, true); drawDots();
+    }]] : []);
+  const h = vecHist();
+  groups.push([
+    ...(what ? [["Clear selection", () => clearVecSelection(), key("clear")]] : [["Draw", () => drawStart(), key("draw")]]),
+    ...(h.undo.length ? [["Undo", () => undoRedo(false), key("undo")]] : []),
+    ...(h.redo.length ? [["Redo", () => undoRedo(true), key("redo")]] : []),
+    ...(ci === null && S.view === "vectors" ? [["Fit", () => $("vecFit").click()]] : []),
+  ]);
+  popAt(e.clientX, e.clientY, what, groups.filter((g) => g.length));
+}
+// Move, Rotate, Scale and Bevel picked from the menu start where the mouse comes back to the print,
+// not where the menu was opened, or the selection would jump by the way to the menu's row.
+function vecFresh() {
+  VE.fresh = false;
+  const X = VE.xf, B = VE.bevel, m = VE.mouse, far = (c) => Math.hypot(m[0] - c[0], m[1] - c[1]);
+  if (X && (X.mode === "grab" || far(X.c) >= 20 * unit())) X.m0 = m;
+  if (B) B.r0 = far(B.centre);
+}
 // Letters: the selected letters, and what they say, for the server to redraw from a font (text.py). A
 // setting, not an edit: the outlines stay traced. S.words has them, listed under Text as font letters.
 const WORD = { box: null, at: -1, font: "" };
@@ -6854,6 +7190,7 @@ const KEY_ACTIONS = [
   ["alignV", "Align |", ["V"]],
   ["alignLine", "Align to line", ["A"]],
   ["draw", "Draw", ["D"]],
+  ["insert", "Add a point on the line under the mouse", ["I"]],
   ["connect", "Connect", ["J"]],
   ["cut", "Cut", ["K"]],
   ["circle", "Circle", ["C"]],
@@ -6876,7 +7213,7 @@ const KEY_ACTIONS = [
 const KEY_RUN = {
   grab: () => xfStart("grab"), rotate: () => xfStart("rotate"), scale: () => xfStart("scale"),
   duplicate: () => duplicateSelected(), merge: () => mergeSelected(), straighten: () => straightenSelected(), follow: () => followMesh(),
-  dissolve: () => dissolveSelected(), alignH: () => alignSelected("h"), alignV: () => alignSelected("v"),
+  insert: () => insertPoint(), dissolve: () => dissolveSelected(), alignH: () => alignSelected("h"), alignV: () => alignSelected("v"),
   alignLine: () => alignSelected("line"), draw: () => drawStart(), connect: () => cutSelected(true), cut: () => cutSelected(),
   circle: () => loopTool("Circle", circleOnPart), rect: () => rectangleSelected(), bevel: () => bevelStart(),
   relax: () => loopTool("Relax", relaxShape), space: () => loopTool("Space", spaceShape), pin: () => pinSelected(), position: () => openXYZ(), colour: () => paintSet(!VE.paint),
@@ -6890,7 +7227,8 @@ const KEY_STORE = "tex2ldraw.keys";
 function keymap() {
   let mine = {};
   try { mine = JSON.parse(store.getItem(KEY_STORE) || "{}") || {}; } catch (e) {}
-  return Object.fromEntries(KEY_ACTIONS.map(([a, , d]) => [a, Array.isArray(mine[a]) ? mine[a] : d]));
+  const taken = new Set(Object.values(mine).flatMap((k) => Array.isArray(k) ? k : []));  // a new action's default key may be one the user gave another
+  return Object.fromEntries(KEY_ACTIONS.map(([a, , d]) => [a, Array.isArray(mine[a]) ? mine[a] : d.filter((k) => !taken.has(k))]));
 }
 let KEYS = keymap(), KEY_OF = new Map();
 function keysChanged() {
@@ -6914,7 +7252,7 @@ function comboOf(e) {
 }
 // How a key shows: Cmd on a Mac, short names.
 const KEY_NAMES = { Delete: "Del", Backspace: "⌫", Escape: "Esc", "=": "+", ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓" };
-const keyParts = (combo) => combo ? combo.split("+").map((p, i, a) => i < a.length - 1 ? (p === "Ctrl" ? MOD : p) : (KEY_NAMES[p] || p)) : [];
+const keyParts = (combo) => combo ? combo.split("+").map((p, i, a) => i < a.length - 1 ? (p === "Ctrl" ? MOD : p === "Shift" && MOD === "⌘" ? "⇧" : p) : (KEY_NAMES[p] || p)) : [];
 const keyLabel = (combo) => keyParts(combo).join(MOD === "⌘" ? "" : "+");
 const actionKey = (a) => (KEYS[a] || [])[0] || "";
 // The toolbar buttons' key labels and tooltips follow the keymap: a tooltip's "(G" becomes "({key}"
@@ -7441,6 +7779,8 @@ function initGL() {
       const over = o3 && e.button === 0 && !e.shiftKey && !e.altKey;
       drag = { x: e.clientX, y: e.clientY, b: e.button, moved: 0, grab: e.button === 0 && !e.shiftKey && !over && !fwd && plainGrab(canvas, e),
                fwd, still: over || fwd };  // a plain drag never turns the part with the overlay on
+      // Alt-click on a line takes the whole line, as in Vectors (an Alt-drag still turns the part)
+      if (o3 && !ends && !VE.paint && !VE.draw && e.button === 0 && e.altKey && !e.shiftKey) drag.line = o3Ev(canvas, e, true).target !== O3NONE;
       if (over && VE.paint) drag.box = { x: e.clientX, y: e.clientY };  // Colour: a drag boxes areas in
       canvas.setPointerCapture(e.pointerId);
       if (fwd) {
@@ -7465,7 +7805,12 @@ function initGL() {
       else if (drag && drag.box && Math.hypot(e.clientX - drag.box.x, e.clientY - drag.box.y) >= 6) { paintBand(null); o3PaintBox(canvas, drag.box.x, drag.box.y, e.clientX, e.clientY, e); }
       else if (drag && drag.b === 0 && drag.moved < 4 && !e.shiftKey) { paintBand(null);
         if (canvas === V.A.canvas && o3On() && VE.paint) o3Paint(canvas, e);
+        else if (drag.line) { const fe = o3Ev(canvas, e, true); takeLine(+fe.target.dataset.ci, e.ctrlKey || e.metaKey); drawDots(); o3Soon(); }
         else pick3d(canvas, e);
+      }
+      else if (drag && drag.b === 2 && drag.moved < 4 && canvas === V.A.canvas && o3On() && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+        const fe = o3Ev(canvas, e, true);
+        vecMenu(e, fe.px, fe.target); o3Soon();
       }
       drag = null;
       o3Cursor(canvas, e, null);
@@ -7813,6 +8158,8 @@ function buildLdraw(keepView) {
     + (others ? ` · ${others} other ${legsOn() ? "leg" : "minifig"} part${others > 1 ? "s" : ""}, click one to edit it` : "")
     + (failed.length ? ` · ${failed.join("; ")}` : "") + (d.caption ? ` · ${d.caption}` : "")
     + " · drag to rotate, right-drag to pan, wheel to zoom";
+  const bh = d.by_hand; $("handStk").hidden = !bh;
+  if (bh) { $("handStk").textContent = `Part ${bh.stem} fits badly: place it by hand…`; $("handStk").onclick = () => handSticker(bh, () => preview3d()); }
   o3Build(); o3Caption(); cutBuild();
   if (REV.on) revMarks(V.A);
   heldMarks();
@@ -8421,7 +8768,7 @@ function o3Caption() {
     return;
   }
   c.textContent = base + (!o3On() ? cam : VE.paint ? (PAINT.sel.size ? ` · ${PAINT.sel.size} areas chosen: click one of them for their colour, Ctrl-click or drag a box for more, Esc stops` : " · Vector overlay: click an area to choose its colour; drag a box or Ctrl-click for several at once, Esc stops")
-    : " · Vector overlay: the Vectors tools work on the part (drag a point over it, click a line for the segment under it and again for the whole line, drag a box, double-click a line for a point) · Alt-drag turns the part, Shift- or right-drag pans, wheel zooms");
+    : " · Vector overlay: the Vectors tools work on the part (drag a point over it, click a line for the segment under it and again for the whole line, or Alt-click it, drag a box, double-click a line for a point, right-click for a menu) · Alt-drag turns the part, Shift- or right-drag pans, wheel zooms");
   c.shown = c.textContent;
 }
 // The editor's state from the outlines as they are, for the Vectors tools on the part: an editor
@@ -9979,7 +10326,7 @@ $("phNext").onclick = async () => {
       if (rb && rb.print) S.items[ref] = { ...(S.items[ref] || {}), print: rb.print };  // the part's title
       if (head) S.items[ref] = { ...(S.items[ref] || {}), rb: head };   // which head type (headTypeOf)
       const picked = pickLibrary(ref, design);
-      if (rb) $("hdrKeywords").value = S.photoWords = rb.keywords.join(", ");
+      if (rb) $("hdrKeywords").value = rb.keywords.join(", ");
       if (!design) { S.autoSize = false; $("px").value = x; $("pz").value = z; onPart(false); }
       S.place = { ...S.place, s: 100 }; showPlace(); schedule(0);  // the photo is the whole top: no margin
       await picked;
@@ -10272,7 +10619,7 @@ function builderMode() {
 function builderSwitch(mode) {
   if (mode !== B.mode) {
     B.mode = mode;
-    $("bPdf").hidden = true; $("bModelRow").hidden = true; B.sku = B.mould = null; B.view = ""; B.items = []; B.sel = new Set();
+    $("bPdf").hidden = true; B.sku = B.mould = null; B.view = ""; B.items = []; B.sel = new Set();
     // clear at once: the new list follows when the server answers
     $("bShown").textContent = ""; $("bParts").innerHTML = ""; $("bCount").textContent = "";
     $("bSets").innerHTML = `<div class="msg" style="padding:10px">Loading ${mode === "parts" ? "parts" : "sets"}…</div>`;
@@ -10330,7 +10677,6 @@ async function builderParts(sku) {
   B.sku = sku; B.view = "set:" + sku; B.items = []; B.sel = new Set();
   document.querySelectorAll("#bSets div").forEach((d) => d.classList.toggle("sel", d.dataset.sku === sku));
   $("bTitle").textContent = `Set ${sku}`; $("bParts").innerHTML = '<div class="msg">Loading the model…</div>';
-  $("bModelRow").hidden = true;
   builderBooklets(sku);
   const name = document.querySelector(`#bSets [data-sku="${sku}"] .nm`);
   if (name) $("bTitle").textContent = `${sku} ${name.firstChild.textContent.trim()}`;
@@ -10338,7 +10684,6 @@ async function builderParts(sku) {
     const j = await api(`/api/builder/parts?sku=${encodeURIComponent(sku)}`);
     if (B.sku !== sku) return;
     if (!j.available) { $("bParts").innerHTML = '<div class="msg">No 3D instructions for this set.</div>'; return; }
-    $("bModelRow").hidden = !B.developer;
     B.items = j.items; B.listed = j.listed; B.touched = new Set();
     B.checking = j.items.some((e) => (e.decorated || e.sticker) && e.part && e.ldraw === undefined); autoTick();
     await builderLdraw(true);
@@ -10733,24 +11078,6 @@ $("bFetch").onclick = async () => {
   if (B.mode === "parts") addParts(keys); else addSet(B.sku, keys);
 };
 
-// The whole set as an LDraw model (set_model): the server shows the folder when it is written.
-$("bModel").onclick = async () => {
-  const sku = B.sku, ldr = $("bModelFmt").value === "ldr";
-  $("bModel").disabled = true;
-  try {
-    const r = await runFetch({ sku, ldr }, `set ${sku} as LDraw`, "/api/builder/model", "Saving",
-      "Read from the set's 3D instructions. Prints and stickers LDraw lacks are made by Tex2LDraw (once; they are reused).");
-    const n = (f, k) => f.kinds[k] || 0;
-    $("bMsg").textContent = r.files.map((f) => {
-      const name = f.path.split(/[\\/]/).pop(), off = n(f, "missing") + n(f, "sticker-missing");
-      return `${name}: ${f.parts} parts, ${f.steps} steps` + (n(f, "print-made") ? `, ${n(f, "print-made")} prints made` : "")
-        + (n(f, "sticker") ? `, ${n(f, "sticker")} stickers` : "") + (off ? `, ${off} left out (LDraw lacks them)` : "");
-    }).join(" · ");
-    $("bMsg").title = r.folder;
-  } catch (e) { $("bMsg").textContent = e.message; }
-  finally { $("bModel").disabled = false; }
-};
-
 /* ---------- Lego Digital Designer's parts database ---------- */
 // No downloads here: the prints are already on disk, so a design is imported in one step.
 const L = { design: null, title: "", decos: [], sel: new Set() };
@@ -11079,7 +11406,40 @@ function popMenu(btn, items) {
   m.style.left = Math.max(4, Math.min(r.right - w.width + 60, innerWidth - w.width - 4)) + "px";
   m.style.top = (r.bottom + 4 + w.height > innerHeight ? Math.max(4, r.top - w.height - 4) : r.bottom + 4) + "px";
 }
-function closePop() { $("hMenu").classList.remove("on"); document.querySelectorAll(".dots.on").forEach((b) => b.classList.remove("on")); }
+// A menu at the mouse (right click): groups of [name, what it does, key], a line between them.
+function popAt(x, y, title, groups) {
+  const m = $("hMenu"), items = groups.flat();
+  closePop();
+  let i = 0;
+  m.innerHTML = (title ? `<div class="lbl">${esc(title)}</div>` : "") + groups.map((g) => g.map((it) =>
+    `<button type="button" data-i="${i++}"><span>${esc(it[0])}</span>${it[2] ? `<kbd>${esc(it[2])}</kbd>` : ""}</button>`).join("")).join('<div class="sep"></div>');
+  m.onclick = (e) => { const b = e.target.closest("[data-i]"); if (!b) return; closePop(); items[+b.dataset.i][1](e); };
+  m.classList.add("on", "at"); m.scrollTop = 0;
+  const w = m.getBoundingClientRect();
+  m.style.left = Math.max(4, x + 2 + w.width > innerWidth - 4 ? x - w.width - 2 : x + 2) + "px";
+  m.style.top = Math.max(4, Math.min(y + 2, innerHeight - w.height - 4)) + "px";
+}
+$("hMenu").addEventListener("contextmenu", (e) => e.preventDefault());  // (it may open under the button still held)
+// While it is open a press elsewhere only closes it (a right press opens it there), and so does the
+// wheel; arrows and Enter pick, Esc closes it and keeps the selection, any other key does its own.
+document.addEventListener("pointerdown", (e) => {
+  if (!$("hMenu").classList.contains("at") || e.target.closest("#hMenu")) return;
+  closePop();
+  if (e.button === 0 && e.target.closest("#stage, #view3d")) { e.stopPropagation(); e.preventDefault(); }
+}, true);
+document.addEventListener("wheel", (e) => { if ($("hMenu").classList.contains("at") && !(e.target.closest && e.target.closest("#hMenu"))) closePop(); }, { capture: true, passive: true });
+window.addEventListener("blur", () => { if ($("hMenu").classList.contains("at")) closePop(); });
+document.addEventListener("keydown", (e) => {
+  const m = $("hMenu");
+  if (!m.classList.contains("at")) return;
+  const bs = [...m.querySelectorAll("button")], n = bs.indexOf(document.activeElement);
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") bs[e.key === "ArrowDown" ? (n + 1) % bs.length : (n <= 0 ? bs.length : n) - 1].focus();
+  else if (e.key === "Escape") closePop();
+  else if (n >= 0 && (e.key === "Enter" || e.key === " ")) return e.stopPropagation();  // the button's own click
+  else { if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) closePop(); return; }
+  e.preventDefault(); e.stopPropagation();
+}, true);
+function closePop() { $("hMenu").classList.remove("on", "at"); document.querySelectorAll(".dots.on").forEach((b) => b.classList.remove("on")); }
 document.addEventListener("click", (e) => { if (!e.target.closest("#hMenu")) closePop(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePop(); });
 for (const id of ["homeBody", "pgBody"]) $(id).addEventListener("scroll", closePop);
@@ -11249,8 +11609,6 @@ function openTexture(name, design) {
   return one && one.items.some((x) => x.key === key) ? openItem(key, one.folder) : pickLibrary(name, design);
 }
 function pickLibrary(ref, design) {
-  if (S.photoWords && $("hdrKeywords").value === S.photoWords) $("hdrKeywords").value = "";  // the last photo's part's own
-  S.photoWords = null;
   flushItemSave(); S.pkey = null; nlPicked();
   document.querySelectorAll(".pitem.sel, .pcell.sel").forEach((d) => d.classList.remove("sel"));
   $("saved").textContent = "";
@@ -11260,6 +11618,8 @@ function pickLibrary(ref, design) {
 // The panel's settings before any part is opened (settings stored by older versions may lack some).
 const SETTINGS0 = { colors: 1, colorsAuto: true, denoise: false, upscale: "", tol: 30, smooth: 10, corner: 75, minArea: 6, edgeCut: 0, size: 800,
                     quads: true, prims: false, primSeg: "16/48", useMain: false, condOut: false, texmapOut: false, projection: "lego", bothSides: true };
+// ... and what a print opened for the first time starts with, whatever the one before it had
+const NEWPRINT = { ...SETTINGS0, mainColor: 15, stkFormed: true, stkShort: true, stkBacks: true, own: {} };
 // The panel's settings other than the printed faces.
 function formSettings() {
   const s = { part: $("part").value, colors: +$("colors").value, colorsAuto: S.colorsAuto,
@@ -11302,15 +11662,8 @@ function collectSettings() {
 // codes (forced, not exact) become splits at those codes' own colours, and the count
 // itself goes back to Auto rather than reusing an old "Max colours" value as exact.
 function migrateSplit(side) { return side.split || (side.keep || []).map(codeToRgb); }
-function applySettings(s) {
-  if (flatWaiting(s.part)) {  // used on another computer, or before its list was cleared
-    const key = S.pkey;
-    flatReady(s.part).then(() => { if (S.pkey === key) applySettings(s); }, (e) => { $("err").textContent = e.message; });
-    return;
-  }
-  if ([...$("part").options].some((o) => o.value === s.part)) $("part").value = s.part;
-  if (s.px != null) $("px").value = s.px;
-  if (s.pz != null) $("pz").value = s.pz;
+// The settings in the panel's fields: a saved part's, or the defaults for a new print.
+function formShow(s) {
   if (s.own) {
     const o = s.own;
     $("ownOutline").value = o.outline === "color" ? "color" : "print"; $("ownMargin").value = o.margin ?? 1;
@@ -11324,8 +11677,6 @@ function applySettings(s) {
   if (s.upscale != null) upscaleShow(s.upscale);
   for (const id of ["denoise", "quads", "prims", "bothSides", "useMain", "condOut", "texmapOut", "stkFormed", "stkShort", "stkBacks"]) if (s[id] != null) $(id).checked = s[id];
   if (s.projection) $("projection").value = s.projection;
-  // a head's type: as saved, else from Rebrickable's number for the print (rbPartOf reads the part chosen above)
-  if (isHead()) $("headType").value = s.headType || headTypeOf((rbPartOf() || {}).part || (S.items[S.image] || {}).rb);
   if (s.primSeg != null) $("primSeg").value = String(s.primSeg) === "0" ? "16/48" : String(s.primSeg);
   $("triangulation").value = s.triangulation || "fewest";
   $("cleanCorners").checked = s.cleanCorners !== false;
@@ -11340,12 +11691,25 @@ function applySettings(s) {
   showTextRow();
   S.mirrorAreas = { ...(s.mirrorAreas || {}) };
   $("primSegRow").style.display = $("prims").checked ? "block" : "none";
-  if (s.name) $("name").value = s.name;
-  if (s.title != null) $("title").value = s.title;
   for (const id of ["hdrCategory", "hdrKeywords", "hdrHelp", "hdrHistory"]) $(id).value = s[id] || "";
   if (s.mainColor != null) { S.mainColor = s.mainColor; setPickBtn($("mainBtn"), s.mainColor); }
   $("mainRow").style.display = $("useMain").checked ? "block" : "none";
   labels();
+}
+function applySettings(s) {
+  if (flatWaiting(s.part)) {  // used on another computer, or before its list was cleared
+    const key = S.pkey;
+    flatReady(s.part).then(() => { if (S.pkey === key) applySettings(s); }, (e) => { $("err").textContent = e.message; });
+    return;
+  }
+  if ([...$("part").options].some((o) => o.value === s.part)) $("part").value = s.part;
+  if (s.px != null) $("px").value = s.px;
+  if (s.pz != null) $("pz").value = s.pz;
+  formShow(s);
+  // a head's type: as saved, else from Rebrickable's number for the print (rbPartOf reads the part chosen above)
+  if (isHead()) $("headType").value = s.headType || headTypeOf((rbPartOf() || {}).part || (S.items[S.image] || {}).rb);
+  if (s.name) $("name").value = s.name;
+  if (s.title != null) $("title").value = s.title;
   if (s.sides && Object.keys(s.sides).length) {
     S.sides = JSON.parse(JSON.stringify(s.sides));
     for (const side of Object.values(S.sides)) {
@@ -12414,7 +12778,6 @@ async function boot() {
   let tab = "home"; try { tab = store.getItem("tex2ldraw.tab") || tab; } catch (e) {}
   setTab(tab);
   const set = await api("/api/settings");
-  B.developer = !!set.developer;  // whole sets as LDraw models: from source only
   $("outDir").value = set.settings.out_dir || "out";
   $("author").value = set.settings.author || ""; $("ldrawUser").value = set.settings.ldraw_user || "";
   $("license").value = set.settings.license || "";
