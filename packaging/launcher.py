@@ -8,6 +8,8 @@ if sys.stdout is None or sys.stderr is None:  # windowed build: keep output in t
     sys.stderr = sys.stderr or log
 
 if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "cli":  # tex2ldraw cli ...: JSON for other programs
+    from tex2ldraw.ui.window import close_splash
+    close_splash()
     from tex2ldraw.cli_tool import main as cli
     sys.exit(cli(sys.argv[2:]))
 

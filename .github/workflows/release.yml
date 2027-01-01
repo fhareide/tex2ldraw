@@ -118,6 +118,59 @@ jobs:
                   f.write(r.stdout)
               if r.returncode or b'"program"' not in r.stdout:
                   sys.exit("lego-check failed: see the log in the draft")
+      - name: The app starts from a folder it cannot write to, with its splash
+        if: runner.os == 'Windows'  # as in C:\Program Files: up to 0.39.0 it never got to its window
+        shell: python
+        run: |
+          import ctypes, os, shutil, subprocess, sys, time, urllib.request
+          user32 = ctypes.windll.user32
+
+          def splash():  # its window is Tk's, and so far the app has no other
+              seen = []
+              @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+              def each(hwnd, _):
+                  name = ctypes.create_unicode_buffer(64)
+                  user32.GetClassNameW(ctypes.c_void_p(hwnd), name, 64)
+                  if name.value == "TkTopLevel" and user32.IsWindowVisible(ctypes.c_void_p(hwnd)):
+                      seen.append(hwnd)
+                  return True
+              user32.EnumWindows(each, 0)
+              return bool(seen)
+
+          folder = os.path.join(os.environ["RUNNER_TEMP"], "read only")
+          os.makedirs(folder)
+          app = shutil.copy("dist/tex2ldraw.exe", folder)
+          subprocess.run(["icacls", folder, "/deny", "*S-1-1-0:(WD,AD)"], check=True, stdout=subprocess.DEVNULL)
+          try:
+              open(os.path.join(folder, "probe"), "w").close()
+              sys.exit("the folder can be written to, so this checks nothing")
+          except PermissionError:
+              pass
+          os.startfile(app, arguments="--port 8797")  # as a double-click does
+          start, up, seen = time.time(), False, None
+          while not up and time.time() < start + 120:
+              if seen is None and splash():
+                  seen = time.time() - start
+              try:
+                  up = urllib.request.urlopen("http://127.0.0.1:8797/", timeout=1).status == 200
+              except OSError:
+                  time.sleep(0.1)
+          print(f"splash after {seen} s, app after {time.time() - start:.1f} s")
+          subprocess.run(["taskkill", "/F", "/T", "/IM", "tex2ldraw.exe"], stdout=subprocess.DEVNULL)
+          if not up:
+              sys.exit("the app did not start")
+          if seen is None:
+              sys.exit("no splash was shown")
+          time.sleep(2)
+          # another program asking it something (LDraw Part Studio) gets no splash
+          p = subprocess.Popen([app, "cli", "lego-check"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+          end, seen = time.time() + 120, False
+          while p.poll() is None and time.time() < end:  # its answer is a few lines: the pipe holds them
+              seen = seen or splash()
+              time.sleep(0.1)
+          p.kill()
+          if seen:
+              sys.exit("a splash was shown to a program that asked for an answer")
       - name: Pack
         run: |
           mkdir -p out

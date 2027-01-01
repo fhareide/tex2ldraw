@@ -138,6 +138,24 @@ def test_a_folder_that_cannot_be_written_to_is_refused(tmp_path, monkeypatch):
     assert not ok and why
 
 
+def test_a_folder_is_tried_once_for_writing(tmp_path, monkeypatch):
+    # tempfile tries for ever on Windows where a folder can't be written to, and the app did not start (issue #96)
+    assert updates._writable(str(tmp_path)) and not os.listdir(tmp_path)
+    assert not updates._writable(str(tmp_path / "gone"))
+    tries = []
+
+    def refuse(path, *a, **k):
+        tries.append(path)
+        if len(tries) > 3:
+            raise AssertionError("tried again and again")
+        raise PermissionError(13, "Permission denied", path)
+    monkeypatch.setattr(os, "name", "nt")
+    monkeypatch.setattr(os, "open", refuse)
+    can = updates._writable(str(tmp_path))
+    monkeypatch.undo()
+    assert not can and len(tries) == 1
+
+
 def test_an_old_version_that_cannot_be_deleted_yet_gets_another_name(tmp_path, monkeypatch):
     exe, new = running_exe(tmp_path), b"new program"
     stuck = str(exe) + ".old"

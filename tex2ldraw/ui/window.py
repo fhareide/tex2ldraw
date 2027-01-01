@@ -15,6 +15,15 @@ import sys
 import webbrowser
 
 
+def close_splash() -> None:
+    """Take away the picture the packaged Windows app shows while it starts (packaging/tex2ldraw.spec)."""
+    try:
+        import pyi_splash  # only there in an app packaged with one
+        pyi_splash.close()
+    except Exception:  # noqa: BLE001 - it goes with the program at the latest
+        pass
+
+
 def run(url: str, app) -> bool:
     """Show a window until it is closed. False if no GUI is available."""
     try:
@@ -22,6 +31,7 @@ def run(url: str, app) -> bool:
             return True
     except Exception as e:  # the webview backend is missing on this system
         print(f"No app window ({type(e).__name__}: {e}); opening the browser instead", flush=True)
+    close_splash()
     try:
         import tkinter  # noqa: F401
     except ImportError:
@@ -66,6 +76,7 @@ def _webview(url: str, app) -> bool:
         win.on_top = False
 
     app.raise_window = raise_window
+    win.events.shown += close_splash
     if sys.platform == "win32":
         win.events.shown += _match_windows_titlebar
     try:

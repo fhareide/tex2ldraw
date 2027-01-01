@@ -45,15 +45,9 @@ datas += d
 binaries += b
 hidden += h + collect_submodules("fontTools.ttLib.tables") + ["fontTools.pens.basePen", "fontTools.pens.boundsPen"]
 
-# whole sets as LDraw models are a developer feature (config.developer): not shipped. A local build
-# for yourself can have them: TEX2LDRAW_WITH_SETS=1 pyinstaller ... (on, unless TEX2LDRAW_DEV=0)
-DEV_ONLY = ["tex2ldraw.set_model", "tex2ldraw.set_assembly", "tex2ldraw.set_flex", "tex2ldraw.set_check",
-            "tex2ldraw.set_stickers", "tex2ldraw.set_prints"]
-WITH_SETS = os.environ.get("TEX2LDRAW_WITH_SETS", "").strip() not in ("", "0", "false", "no", "off")
 a = Analysis([os.path.join(SPECPATH, "launcher.py")], pathex=[ROOT], datas=datas, binaries=binaries,
-             hiddenimports=hidden + (DEV_ONLY if WITH_SETS else []),
-             runtime_hooks=[os.path.join(SPECPATH, "rthook_dev.py")] if WITH_SETS else [],
-             excludes=["pytest", "matplotlib", *NOT_SHIPPED, *([] if WITH_SETS else DEV_ONLY)])
+             hiddenimports=hidden,
+             excludes=["pytest", "matplotlib", *NOT_SHIPPED])
 # of tex2ldraw's own metadata only the version is needed, not the lists of its source files
 a.datas = [t for t in a.datas if not (t[0].startswith("tex2ldraw") and "-info" in t[0]
                                       and os.path.basename(t[0]) not in ("METADATA", "PKG-INFO"))]
@@ -68,6 +62,23 @@ if sys.platform == "darwin":
                              "CFBundleShortVersionString": VERSION,
                              "NSHighResolutionCapable": True})
 else:
-    exe = EXE(pyz, a.scripts, a.binaries, a.datas, bridge, [], name="tex2ldraw",
+    splash = []
+    if sys.platform == "win32":  # the one file takes seconds to unpack, before any of the app runs
+        from PyInstaller.building.splash import Splash
+
+        class AppSplash(Splash):
+            """With the animation, and hidden when another program runs the app for its answers (splash.tcl)."""
+            def generate_script(self):
+                with open(os.path.join(SPECPATH, "splash.tcl"), encoding="utf-8") as f:
+                    first, then = f.read().split("# -- PyInstaller's own splash script goes here (tex2ldraw.spec) --")
+                script = first + super().generate_script() + "\n" + then
+                with open(self.script_name, "w", encoding="utf-8") as f:
+                    f.write(script)
+                return script
+
+        splash = AppSplash(os.path.join(SPECPATH, "splash.png"), binaries=a.binaries, datas=a.datas,
+                           always_on_top=False, max_img_size=(10000, 10000))  # as it is: it holds every frame
+        splash = [splash, splash.binaries]
+    exe = EXE(pyz, a.scripts, a.binaries, a.datas, bridge, *splash, [], name="tex2ldraw",
               console=False, upx=False, runtime_tmpdir=None,
               icon=os.path.join(ROOT, "tex2ldraw", "ui", "static", "icon.ico"))

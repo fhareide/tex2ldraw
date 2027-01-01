@@ -109,10 +109,12 @@ def _sha256_of(asset: dict | None) -> str:
 
 
 def _writable(folder: str) -> bool:
-    """A file can be made in the folder (tried: os.access says little on Windows)."""
+    """A file can be made in the folder (tried: os.access says little on Windows). Not with tempfile: on
+    Windows, Python up to 3.14 takes a refusal for a name already in use and tries two billion more, so
+    the app never started from a folder like C:\\Program Files (issue #96)."""
+    path = os.path.join(folder, f".tex2ldraw-{os.getpid()}-{os.urandom(4).hex()}")
     try:
-        fd, path = tempfile.mkstemp(prefix=".tex2ldraw-", dir=folder)
-        os.close(fd)
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
         os.remove(path)
         return True
     except OSError:
