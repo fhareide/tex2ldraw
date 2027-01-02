@@ -303,3 +303,14 @@ def test_the_pictures_frame_leaves_no_points_on_the_torsos_sides(tmp_path, place
         got = sum(0.5 * abs(np.dot(f[1][:, 0], np.roll(f[1][:, 1], 1)) - np.dot(f[1][:, 1], np.roll(f[1][:, 0], 1)))
                   for f in r.faces)
         assert got == pytest.approx(whole, rel=1e-6)
+
+
+def test_fold_lines_are_where_the_part_bends():
+    from tex2ldraw.surfaces import fold_lines
+    flat = fold_lines(surface_for("torso-front").merged())
+    assert len(flat) and set(flat[:, 4]) == {180.0}  # a flat print: only its own border
+    head = fold_lines(surface_for("head-front").merged())
+    inner = head[head[:, 4] < 180]
+    upright = inner[np.abs(inner[:, 0] - inner[:, 2]) < 0.01]
+    assert len(set(upright[:, 0].round(2))) >= 7  # the head's sides, one fold each 22.5 degrees
+    assert 15 < np.median(upright[:, 4]) < 25

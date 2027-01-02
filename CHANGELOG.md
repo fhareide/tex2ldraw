@@ -6,6 +6,8 @@ downloading the app.
 
 ## Unreleased
 
+- New: **Vectors** shows where the part folds, as thin lines over the picture, and points snap to them ([#74](https://github.com/fhareide/tex2ldraw/issues/74)). A point you drag near a fold goes onto it, or onto the corner where folds meet; hold Ctrl/Cmd while you drag to place it freely. A point you add with a double-click lands where the line crosses the fold. **Overlays > Part's edges** turns the lines and the snapping off.
+- New: **Mesh > Points at edges** puts a point everywhere the selected lines cross a fold of the part, in one go. That leaves less to clean up in the saved part.
 - New: **Letters…** also works after you have edited the outlines by hand. Select the letters in **Vectors**, press **Letters…** and type what they say. Only those letters are redrawn: your other edits, colours and pins stay, and **Undo** takes it back. Letters you have moved stay where you put them.
 - New: take points out of a line you have selected whole. **Alt-click** the line, then Ctrl/Cmd-click the points you don't want, as the ones inside a cut in a round shape. **Circle**, **Relax** and **Space** then work on the rest and leave the cut as it is.
 - Fixed: Ctrl/Cmd-click could not take out the point that was selected first.

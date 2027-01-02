@@ -242,6 +242,9 @@ label.row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
 #vecSvg.drawing { cursor: crosshair; } #vecSvg.drawing .vp { cursor: pointer; }
 #vecSvg .vl.mesh { stroke: #ffb020; stroke-dasharray: 6 3; }
 #vecSvg .vmirror { fill: rgba(18,16,34,.6); fill-rule: evenodd; stroke: #b08cff; stroke-width: 1.4; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; pointer-events: none; }
+#vecSvg .vfold { fill: none; stroke: rgba(0,0,0,.45); stroke-width: 2.4; vector-effect: non-scaling-stroke; pointer-events: none; }
+#vecSvg .vfold.in { stroke: #c9a6ff; stroke-width: 1; }
+#vecSvg .vsnap { fill: none; stroke: #c9a6ff; stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }
 #vecSvg .vdraft { fill: none; stroke: #ffd60a; stroke-width: 2; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 #vecSvg .vh.mro { display: none; }
 #vecSvg .vl.mro { stroke: #8f86b8; stroke-width: 1; stroke-dasharray: 2 3; opacity: .55; }
@@ -877,7 +880,7 @@ body.nl .nlmenu.on { display: block; position: absolute; right: 12px; z-index: 8
 .nlmenu .mb { flex-direction: column; gap: 2px; padding: 6px 8px; } .nlmenu .mb { display: flex; } .nlmenu .mb + .mb { border-top: 1px solid var(--line); }
 .nlmenu .mb[style*="none"], .nlmenu .mb:not(:has(> :is(.row, #colour16Row):not([style*="display:none"], [style*="display: none"]))) { display: none !important; }
 .nlmenu .mb > .row { margin: 0 !important; padding: 4px 6px; border-radius: 5px; } .nlmenu label.row:hover { background: var(--accent-weak); } .nlmenu b { padding: 2px 6px; font-size: 11px; font-weight: 400; color: var(--muted); }
-body.nl :is(#shadeRow, #edgesRow, #condRow), body.nl:not(.editing) #fillRow, body.nl.nl3d #fillRow { display: none !important; }
+body.nl :is(#shadeRow, #edgesRow, #condRow), body.nl:not(.editing) :is(#fillRow, #foldRow), body.nl.nl3d :is(#fillRow, #foldRow) { display: none !important; }
 #cap3d .nlstats { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 1px 12px; font-variant-numeric: tabular-nums; }
 #cap3d .nlstats b { font-weight: 400; color: var(--text); text-align: right; } #cap3d .nlstats + div { margin-top: 4px; }
 body.nl #view3d:not(.stats) #cap3dB.stat { display: none; }
@@ -999,11 +1002,13 @@ body.nl #vecBar.pick { max-height: 32px; overflow: hidden; align-content: flex-s
       <button class="small" id="vecRemove" title="Remove the selected line (Delete): the areas on its two sides become one. With points selected: every line all of whose points are selected goes (Shift+Delete), so an area boxed in whole joins what is round it; Delete alone takes only the points">Remove line<span class="k">Del</span></button>
       <button class="small" id="vecMirrorLR" title="Mirror the left side onto the right. Select an eye on one side of the part's middle (X 0): the other eye becomes its mirror image, or gets made where there is none. Select lines over the middle, or on both sides, and they become symmetric. Shift-click: across the selection's own middle instead, to make one shape symmetric. Drag a box or Ctrl/Cmd-click lines to select several (an eye, or both eyes)">Mirror ⇢</button>
       <button class="small" id="vecMirrorRL" title="Mirror the right side onto the left. Select an eye on one side of the part's middle (X 0): the other eye becomes its mirror image, or gets made where there is none. Select lines over the middle, or on both sides, and they become symmetric. Shift-click: across the selection's own middle instead, to make one shape symmetric">Mirror ⇠</button>
+      <button class="small" id="vecFoldPts" title="Points at the part's edges: puts a point on the selected lines everywhere they cross an edge of the part, so the print is cut there and not a hair beside it. A point already almost there moves onto it. Uses the edges you see with Overlays > Part's edges; zoom in for the finest ones">Points at edges</button>
       <button class="small" id="vecFindMesh" title="Find mesh lines: selects the stretches of the lines that run along a crease of the part (where it bends at least the angle beside this, like where a sole meets the boot): the ones Follow mesh is for. Look at what is selected, take out what is wrong (Ctrl/Cmd-click), then Follow mesh (N). A lower angle finds more, also on gentle bends">Find mesh lines</button>
       <input id="creaseAngle" type="number" min="5" max="150" step="5" value="40" style="width:48px" title="Find mesh lines: how much the part must bend along a line, in degrees">
       <button class="small" id="vecMirrorPart" title="Copy the selected lines on one side of the part onto the selected lines on its other side, mirrored through the part itself: for two print areas apart in the texture, like two paws. Select both (a box round each, Ctrl/Cmd for the second); the side of the first one picked is copied">Mirror on part ⇄</button>
       <button class="small" id="vecMirrorPrint" title="Mirror print: select a point or a line on the side of the part to keep, then this: that side's print is saved once and drawn again mirrored on the other side (scale -1 in x), so the two stay the same as you go on editing. The other side is shaded here: its outlines are not used. Again, or with nothing selected, to switch it off">Mirror print ⇉</button>
       <button class="small" id="vecColour" title="Colour an area (O): then click an area to choose its colour, over the colour its pixels have; From the image takes that off again. Ctrl-click takes several areas, and on the part in 3D a drag boxes them in: one colour for them all, and where they touch they become one area, so the part is not cut between them. Works on the part in 3D too (Vector overlay). Again or Esc stops">Colour<span class="k">O</span></button>
+      <label class="row" id="foldRow" style="margin:0 6px;display:none" title="Show where the part folds, as thin lines over the picture. A point you drag near one goes onto it, and onto a corner where they meet; hold Ctrl or Cmd while you drag to place it freely. On a fine mesh, short and gentle folds show when you zoom in. Off: no lines and no snapping"><input id="vecFolds" type="checkbox"> Part's edges</label>
       <label class="row" id="fillRow" style="margin:0 6px" title="Fill every area with the LDraw colour it will be saved in (the one its pixels gave it, or the one you chose with Colour), over the picture: neighbours that look alike in the print are then easy to tell apart, and an area with the wrong colour stands out. The part's own colour (16) is left open. Off: only areas you coloured by hand are tinted"><input id="vecFill" type="checkbox"> Fill colours</label>
       <span id="vecState" class="vstate"></span>
     </span>
@@ -1840,12 +1845,12 @@ const NL_GROUPS = [
   ["points", "Points", "Points", "M7 17L17 7M5 16.500a2.500 2.500 0 1 0 .01 0ZM19 2.500a2.500 2.500 0 1 0 .01 0Z", ["vecMerge", "vecDissolve", "vecBevel", "vecSpace", "vecPin"]],
   ["draw", "Draw", "Draw and cut", "M4 20l4-1L20 7l-3-3L5 16Z", ["vecDraw", "vecConnect", "vecCut", "vecRemove", "vecText"]],
   ["mirror", "Mirror", "Mirror", "M12 3v18M9 7L3 17h6ZM15 7l6 10h-6Z", ["vecMirrorLR", "vecMirrorRL", "vecMirrorPart", "vecMirrorPrint"]],
-  ["mesh", "Mesh", "Follow the part", "M4 7l8-4 8 4v10l-8 4-8-4ZM4 7l8 4 8-4M12 11v10", ["vecFindMesh", "creaseAngle", "vecFollow"]],
+  ["mesh", "Mesh", "Follow the part", "M4 7l8-4 8 4v10l-8 4-8-4ZM4 7l8 4 8-4M12 11v10", ["vecFoldPts", "vecFindMesh", "creaseAngle", "vecFollow"]],
   ["colour", "Colour", "Colour an area", "M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11Z", ["vecColour"]],
 ];
 // Where the new layout puts controls of the old one: {its box: their ids}
 const NL_PLACES = { nlEdit: ["vecUndo", "vecRedo", "vecFit"], nlState: ["vecState"], nlBlend: ["fadeRow"], nlStrip: ["vecKeys"],
-  nlSurf: ["smoothRow", "texBlendRow"], nl16: ["colour16Row"], nlOver: ["o3LinesRow", "wireRow", "fillRow"], nlWith: ["asmRow", "legsRow"] };
+  nlSurf: ["smoothRow", "texBlendRow"], nl16: ["colour16Row"], nlOver: ["o3LinesRow", "foldRow", "wireRow", "fillRow"], nlWith: ["asmRow", "legsRow"] };
 // Shading: one of these. Each is the old layout's ticks and list put together; the last two leave the lines as they are
 const NL_SHADES = [["plain", "Shaded", { shade: "color", edges: false }], ["edges", "Shaded with edges", { shade: "color", edges: true, condl: false }],
   ["cond", "Shaded with conditional lines", { shade: "color", edges: true, condl: true }], ["random", "Random colours", { shade: "random" }], ["bfc", "BFC (green front, red back)", { shade: "bfc" }]];
@@ -2059,6 +2064,7 @@ const NL_TIPS = {
   "#viewSeg [data-v=vectors]": "Edit the outlines over the picture, laid flat", "#viewSeg [data-v=vec3d]": "Edit the outlines, with the part in 3D beside them", "#viewSeg [data-v=edit3d]": "Edit the outlines on the part itself",
   "#asmRow": "Show the part on a minifig, with the project's other printed parts", "#legsRow": "Show the hips and both legs together; click one to edit it",
   "#wireRow": "Show the triangles and quads of the result", "#texBlendRow": "How programs without and with textures draw the part; Split shows both",
+  "#foldRow": "Where the part folds; points you drag near one snap to it (Ctrl/Cmd: freely)", "#vecFoldPts": "Add a point where the selected lines cross the part's edges",
   "#fillRow": "Fill every area with the LDraw colour it is saved in", "#statsRow": "Faces, triangles and lines of the part, on the 3D view",
   "#nlAxes": "Click a ball to look from there. Drag to turn, right-drag to pan", "#symHintUse": "Save one half of the print and draw it twice, mirrored",
   "#autoToParts": "Open LEGO's mesh in LDraw Part Studio, to make the plain part there",
@@ -4285,10 +4291,10 @@ function vectorSvg(d) {
     if (VE.onTex) m.setAttribute("transform", unplaceT);
     svg.append(m);
   }
-  VE.el = { svg, lines: [], halos: [], dots: new Map(), g: document.createElementNS(VNS, "g"), cg: document.createElementNS(VNS, "g"), fg: document.createElementNS(VNS, "g") };
+  VE.el = { svg, lines: [], halos: [], dots: new Map(), g: document.createElementNS(VNS, "g"), cg: document.createElementNS(VNS, "g"), fg: document.createElementNS(VNS, "g"), eg: document.createElementNS(VNS, "g") };
   VE.el.fg.style.pointerEvents = "none";
   svg.classList.toggle("paint", !!VE.paint);
-  svg.append(VE.el.fg, VE.el.cg, VE.el.g);
+  svg.append(VE.el.fg, VE.el.eg, VE.el.cg, VE.el.g);
   buildLines();
   setViewBox();
   mirrorShade();
@@ -4319,6 +4325,7 @@ function refreshVectors() {
   VE.bad = new Set(d.vector_errors || []);
   VE.vec.chains.forEach((c, ci) => VE.el.lines[ci] && VE.el.lines[ci].classList.toggle("bad", VE.bad.has(c.left) || VE.bad.has(c.right)));
   meshMarks();
+  drawFolds();
   const n = VE.bad.size, cap = VE.el.svg.closest(".pane")?.querySelector(".cap");
   if (cap) cap.textContent = n ? `Vectors: ${n} region${n > 1 ? "s" : ""} not valid (red): move points so outlines don't cross` : "Vectors (edited)";
   const m = VE.el.svg.querySelector(".vmesh");
@@ -4372,7 +4379,7 @@ function vecView() {
   const { k, ox, oy } = VE.base, s = k * Z.s;
   VE.view = { x: -Z.x / Z.s * VE.w - ox / s, y: -Z.y / Z.s * VE.h - oy / s, w: W / s, h: H / s };
 }
-function setViewBox() { vecView(); const v = VE.view; VE.el.svg.setAttribute("viewBox", `${v.x} ${v.y} ${v.w} ${v.h}`); drawDots(); }
+function setViewBox() { vecView(); const v = VE.view; VE.el.svg.setAttribute("viewBox", `${v.x} ${v.y} ${v.w} ${v.h}`); drawFolds(); drawDots(); }
 const ptsAttr = (pts) => pts.map((p) => p[0] + "," + p[1]).join(" ");
 function drawVectors(only) {
   const chains = VE.vec.chains;
@@ -4538,6 +4545,125 @@ function paintSet(on) {
 function svgUnit() { const r = VE.el.svg.getBoundingClientRect(); return r.width ? VE.view.w / r.width : 0; }
 // The same where the mouse is: on the part in 3D (Vector overlay), there.
 function unit() { return O3.ptr ? O3.unit || 1 : svgUnit(); }
+/* The part's edges (issue #74): where it folds under the print, [x0, y0, x1, y1, degrees] in texture px
+   (the result's ldu.folds). Drawn over the picture and what points snap to, both while Overlays >
+   Part's edges is on. A fine mesh has too many to use all at once: the short, gentle ones count
+   only once they are long enough on the screen, so zooming in brings them out. */
+const FOLD_PX = 10, FOLD_SHARP = 35, FOLD_REACH = 8;
+const foldsAll = () => (S.data && S.data.ldu && S.data.ldu.folds) || [];
+function foldsNow() {
+  const u = (VE.el && VE.el.o3 ? O3.unit : svgUnit()) || 1, all = foldsAll(), F = foldsNow;
+  if (F.all !== all || F.u !== u) {
+    F.all = all; F.u = u;
+    F.out = all.filter((f) => f[4] >= FOLD_SHARP || Math.hypot(f[2] - f[0], f[3] - f[1]) >= FOLD_PX * u);
+  }
+  return F.out;
+}
+function drawFolds() {
+  const g = VE.el && VE.el.eg;
+  if (!g) return;
+  $("foldRow").style.display = foldsAll().length ? "" : "none";
+  const fs = V3.noFolds || !svgUnit() ? [] : foldsNow();
+  if (g.fs === fs) return;
+  g.fs = fs;
+  const d = fs.map((f) => `M${f[0]} ${f[1]}L${f[2]} ${f[3]}`).join("");
+  g.innerHTML = d ? `<path class="vfold" d="${d}"/><path class="vfold in" d="${d}"/>` : "";
+}
+// Where segments a-b and c-d cross: how far along each (0 to 1), or null when they run alongside.
+function segCross(a, b, c, d) {
+  const rx = b[0] - a[0], ry = b[1] - a[1], sx = d[0] - c[0], sy = d[1] - c[1], k = rx * sy - ry * sx;
+  if (Math.abs(k) < 1e-9 * Math.hypot(rx, ry) * Math.hypot(sx, sy) || !k) return null;
+  return [((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / k, ((c[0] - a[0]) * ry - (c[1] - a[1]) * rx) / k];
+}
+// The place p snaps to: a corner of the part's edges within reach, else the nearest place on one;
+// with axis (Shift: 0 across, 1 down) only along that way. null: nothing near, or Ctrl/Cmd held.
+function foldSnap(p, e, axis = null) {
+  if (V3.noFolds || VE.el.o3 || e && (e.ctrlKey || e.metaKey)) return null;  // on the part in 3D alone they are not drawn: no snapping either
+  const reach = FOLD_REACH * unit();
+  let corner = null, cd = reach, side = null, sd = reach;
+  for (const [x0, y0, x1, y1] of foldsNow()) {
+    if (Math.min(x0, x1) - reach > p[0] || Math.max(x0, x1) + reach < p[0] || Math.min(y0, y1) - reach > p[1] || Math.max(y0, y1) + reach < p[1]) continue;
+    if (axis !== null) {
+      const x = segCross(p, axis ? [p[0], p[1] + 1] : [p[0] + 1, p[1]], [x0, y0], [x1, y1]);
+      if (x && x[1] >= 0 && x[1] <= 1 && Math.abs(x[0]) < sd) { sd = Math.abs(x[0]); side = axis ? [p[0], p[1] + x[0]] : [p[0] + x[0], p[1]]; }
+      continue;
+    }
+    for (const q of [[x0, y0], [x1, y1]]) { const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < cd) { cd = d; corner = q; } }
+    const dx = x1 - x0, dy = y1 - y0, t = Math.max(0, Math.min(1, ((p[0] - x0) * dx + (p[1] - y0) * dy) / (dx * dx + dy * dy || 1)));
+    const q = [x0 + t * dx, y0 + t * dy], d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (d < sd) { sd = d; side = q; }
+  }
+  return corner || side;
+}
+// A ring where the point being dragged or drawn has snapped.
+function snapMark(q) {
+  if (!VE.el || VE.el.o3) return;
+  let c = VE.el.snap;
+  if (!q) { if (c) c.remove(); VE.el.snap = null; return; }
+  if (!c || !c.isConnected) { c = VE.el.snap = document.createElementNS(VNS, "circle"); c.setAttribute("class", "vsnap"); VE.el.svg.append(c); }
+  c.setAttribute("cx", q[0]); c.setAttribute("cy", q[1]); c.setAttribute("r", 8 * svgUnit());
+}
+function snapped(p, e, axis = null) { const q = foldSnap(p, e, axis); snapMark(q); return q || p; }
+// Where the line from a to b crosses the part's edges: [how far along it, the place], in order.
+function foldCrossings(a, b) {
+  const out = [], x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+  for (const f of foldsNow()) {
+    if (Math.min(f[0], f[2]) > x1 || Math.max(f[0], f[2]) < x0 || Math.min(f[1], f[3]) > y1 || Math.max(f[1], f[3]) < y0) continue;
+    const x = segCross(a, b, [f[0], f[1]], [f[2], f[3]]);
+    if (x && x[0] > 0 && x[0] < 1 && x[1] >= -1e-6 && x[1] <= 1 + 1e-6) out.push([x[0], [a[0] + x[0] * (b[0] - a[0]), a[1] + x[0] * (b[1] - a[1])]]);
+  }
+  return out.sort((p, q) => p[0] - q[0]);
+}
+// A new point's spot (lineSpot), on the crossing with the part's edges when one is within reach.
+function foldSpot(at) {
+  if (!at || V3.noFolds || VE.el.o3) return at;
+  const c = VE.vec.chains[at.ci], reach = FOLD_REACH * unit(), off = (x) => Math.hypot(x[1][0] - at.q[0], x[1][1] - at.q[1]);
+  const near = foldCrossings(c.pts[at.k], c.pts[at.k + 1]).filter((x) => off(x) <= reach).sort((x, y) => off(x) - off(y))[0];
+  return near ? { ...at, q: near[1] } : at;
+}
+// Points at edges: a point on the selected lines (or the stretches between selected points) everywhere they cross the part's
+// edges. A point near the place goes onto it instead, unless it is pinned or on the border: within
+// the 0.25 LDU the saved part's corners are moved onto an edge anyway (ldraw_out.snap_onto_edges).
+const FOLD_LDU = 0.25;
+function foldNear() { const st = texStretch(); return st && st[0] > 0 && st[1] > 0 ? Math.min(4, Math.max(0.5, FOLD_LDU / Math.max(st[0], st[1]))) : 1; }
+function foldPoints() {
+  const err = (m) => { $("err").textContent = m; }, ch = VE.vec.chains, have = new Set(vecPicks().map(pickKey)), pins = pinSet();
+  if (!foldsAll().length) return err("Points at edges: this part has no edges under the print.");
+  if (!VE.lines.size && have.size < 2) return err("Points at edges: select the lines first.");
+  const whole = new Set(VE.lines), todo = [];
+  ch.forEach((c, ci) => {
+    if (c.mesh || mirrorLocked(ci)) return;
+    for (let k = 0; k + 1 < c.pts.length; k++) if (whole.has(ci) || have.has(pickKey({ ci, k })) && have.has(pickKey({ ci, k: k + 1 }))) todo.push([ci, k]);
+  });
+  const far = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]), round = (q) => q.map((v) => Math.round(v * 1000) / 1000);
+  const moved = new Map(), add = new Map(), close = foldNear();
+  let n = 0;
+  for (const [ci, k] of todo) {
+    const c = ch[ci], a = c.pts[k], b = c.pts[k + 1], border = c.left < 0 || c.right < 0;
+    let last = null;
+    for (const [, x] of foldCrossings(a, b)) {
+      const q = border ? constrain(a, x) : round(x), end = far(q, a) <= far(q, b) ? k : k + 1, p = c.pts[end], key = pinKey(p);
+      if (far(q, p) <= close) {
+        if (far(q, p) > 1e-3 && !moved.has(key) && !pins.has(key) && frameEdge(p[0], 0) === null && frameEdge(p[1], 1) === null) moved.set(key, { at: linked(ci, end), q });
+        continue;
+      }
+      if (last && far(last, q) < 0.01) continue;  // where edges meet: once
+      last = q;
+      if (!add.has(ci)) add.set(ci, []);
+      add.get(ci).push([k, q]); n++;
+    }
+  }
+  if (!n && !moved.size) return err("Points at edges: these lines cross none of the part's edges you see, or have their points there already.");
+  const sel = [...moved.values()].map((m) => m.q).concat([...add.values()].flat().map((x) => x[1]));
+  for (const { at, q } of moved.values()) for (const [oi, ok] of at) ch[oi].pts[ok] = [...q];
+  for (const [ci, l] of add) for (let i = l.length - 1; i >= 0; i--) ch[ci].pts.splice(l[i][0] + 1, 0, l[i][1]);
+  const keys = new Set(sel.map(pinKey)), picks = [];
+  ch.forEach((c, ci) => c.pts.forEach((p, k) => { if (keys.has(pinKey(p)) && !(c.closed && k === c.pts.length - 1)) picks.push({ ci, k }); }));
+  setPicks(picks); setPicks(vecPicks()); selectLine(null);
+  buildLines(); commitVectors();
+  if (show3d()) o3Soon();
+  err("");
+}
 // The Vectors tools at work: in Vectors, or on the part in 3D with the Vector overlay on.
 function vecEditing() { return S.view === "vectors" || (S.view === "3d" && !!V.A && o3On()); }
 function vecUi() {
@@ -4641,7 +4767,7 @@ function vecDown(e) {
       for (const s of picks) for (const [a, b] of linked(s.ci, s.k)) {
         if (!pins.has(pinKey(VE.vec.chains[a].pts[b])) && !seen.has(a + ":" + b)) { seen.add(a + ":" + b); group.push({ ci: a, k: b, orig: [...VE.vec.chains[a].pts[b]] }); }
       }
-      VE.drag = { group, from: svgPoint(e), moved: false };
+      VE.drag = { group, grab: [...VE.vec.chains[ci].pts[k]], from: svgPoint(e), moved: false };
       return;
     }
     VE.sel = { ci, k }; VE.sel2 = null; VE.more = []; selectLine(null);
@@ -4680,15 +4806,17 @@ function vecMove(e) {
   if (VE.fresh) vecFresh();
   if (VE.xf) return xfMove(e);
   if (VE.bevel) return bevelMove(VE.mouse);
-  if (VE.draw) { VE.draw.at = svgPoint(e); drawDraft(); }
+  if (VE.draw) { VE.draw.at = snapped(svgPoint(e), e); drawDraft(); }
   if (VE.drag && VE.drag.group && !VE.drag.group.length) $("err").textContent = PINNED;
   else if (VE.drag && VE.drag.group) {
-    const p = axisLock(e, VE.drag.from, svgPoint(e)), dx = p[0] - VE.drag.from[0], dy = p[1] - VE.drag.from[1], touched = new Set();
+    const D = VE.drag, p = axisLock(e, D.from, svgPoint(e)), g0 = D.grab, touched = new Set();
+    // the point the drag took hold of snaps to the part's edges, and the others keep their distance to it
+    const to = snapped([g0[0] + p[0] - D.from[0], g0[1] + p[1] - D.from[1]], e, D.axis ?? null), dx = to[0] - g0[0], dy = to[1] - g0[1];
     for (const g of VE.drag.group) { VE.vec.chains[g.ci].pts[g.k] = constrain(g.orig, [g.orig[0] + dx, g.orig[1] + dy]); touched.add(g.ci); }
     VE.drag.moved = true;
     drawVectors(touched);
   } else if (VE.drag) {
-    const p = constrain(VE.drag.orig, axisLock(e, VE.drag.orig, svgPoint(e))), touched = new Set();
+    const at = axisLock(e, VE.drag.orig, svgPoint(e)), p = constrain(VE.drag.orig, snapped(at, e, VE.drag.axis ?? null)), touched = new Set();
     for (const [ci, k] of VE.drag.at) { VE.vec.chains[ci].pts[k] = [...p]; touched.add(ci); }
     VE.drag.moved = true;
     drawVectors(touched);
@@ -4768,7 +4896,7 @@ function vecUp(e) {
     } else if (b.line === null) { if (!b.add) { VE.sel = VE.sel2 = null; VE.more = []; } selectLine(null, false); }
     drawDots();
   }
-  VE.drag = null; VE.pan = null; VE.box = null;
+  VE.drag = null; VE.pan = null; VE.box = null; snapMark(null);
   VE.el && VE.el.svg.classList.remove("panning");
   if (VE.later && !refreshVectors()) render();  // a result came in during the drag
   else if (menu) { const p = svgPoint(e), t = P.on; vecMenu(e, p, t); }
@@ -4788,7 +4916,7 @@ function vecDbl(e) {
   const near = (q) => (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 <= reach * reach;
   if (vecPicks().some((s) => near(VE.vec.chains[s.ci].pts[s.k]))) return openXYZ();  // on a selected point
   const at = lineSpot(p, reach);
-  if (at) addPoint(at);
+  if (at) addPoint(foldSpot(at));
 }
 // Where a new point goes for a mouse at px p: on the nearest line within reach, between two of its
 // points: {ci, k (the point before it), q (its place), dd}, or null.
@@ -4822,7 +4950,7 @@ function insertPoint() {
   const at = VE.mouse && lineSpot(VE.mouse, 10 * unit());
   if (!at) return $("err").textContent = `Add point: put the mouse over a line, then press ${keyLabel(actionKey("insert"))}.`;
   $("err").textContent = "";
-  addPoint(at);
+  addPoint(foldSpot(at));
 }
 // The selected points, first one first; a junction (or a loop's first point) counts once.
 const pickKey = (s) => { const c = VE.vec.chains[s.ci]; return isEnd(c, s.k) ? "p" + c.pts[s.k].join(",") : s.ci + ":" + s.k; };
@@ -6419,7 +6547,7 @@ function drawClick(e) {
   const s = t.classList && t.classList.contains("vp") ? { ci: +t.dataset.ci, k: +t.dataset.k } : null;
   if (!s && e.o3 && !e.px) return flashErr("Click on the print.");
   const p = s ? [...VE.vec.chains[s.ci].pts[s.k]]
-    : svgPoint(e).map((v, i) => Math.round(Math.min(VE.f[i + 2], Math.max(VE.f[i], v)) * 1000) / 1000);
+    : (foldSnap(svgPoint(e), e) || svgPoint(e)).map((v, i) => Math.round(Math.min(VE.f[i + 2], Math.max(VE.f[i], v)) * 1000) / 1000);
   err("");
   if (!D.pts.length) { D.pts.push(p); D.from = s; return drawDraft(); }
   const first = D.pts[0];
@@ -6905,6 +7033,7 @@ const VTOOLS = [
   ["vecDup", "duplicate", "Duplicate", (c) => c.lines > 0 || c.n > 2],
   ["vecMerge", "merge", "Merge", (c) => c.n > 1],
   ["vecStraight", "straighten", "Straighten", () => VE.sel && VE.sel2 && !VE.more.length],
+  ["vecFoldPts", null, "Points at edges", (c) => (c.n > 1 || c.lines > 0) && foldsAll().length > 0],
   ["vecFollow", "follow", "Follow mesh", (c) => (c.n > 0 || c.lines > 0) && curved()],
   ["vecDissolve", "dissolve", "Dissolve", (c) => c.n > 2 || c.lines > 0],
   ["vecAlignH", "alignH", "Align —", (c) => c.n > 1],
@@ -6999,7 +7128,7 @@ const VMENU = [
   ["vecGrab", "vecRotate", "vecScale", "vecDup", "vecPos"],
   ["vecMerge", "vecStraight", "vecConnect", "vecCut", "vecAlignH", "vecAlignV", "vecAlignLine"],
   ["vecCircle", "vecRect", "vecBevel", "vecRelax", "vecSpace"],
-  ["vecFollow", "vecDissolve", "vecPin", "vecMirrorLR", "vecMirrorRL", "vecMirrorPart", "vecText"],
+  ["vecFoldPts", "vecFollow", "vecDissolve", "vecPin", "vecMirrorLR", "vecMirrorRL", "vecMirrorPart", "vecText"],
   ["between"],
   ["delete", "vecRemove"],
 ];
@@ -7022,7 +7151,7 @@ function vecMenu(e, p, t) {
   const spot = is("vh") && p ? lineSpot(p, 10 * unit()) : null;
   const what = [c.n && `${c.n} point${c.n > 1 ? "s" : ""}`, c.lines && `${c.lines} line${c.lines > 1 ? "s" : ""}`].filter(Boolean).join(" · ");
   const groups = [[
-    ...(spot ? [["Add point here", () => addPoint(spot), key("insert")]] : []),
+    ...(spot ? [["Add point here", () => addPoint(foldSpot(spot)), key("insert")]] : []),
     ...(ci !== null && is("vh") && !(VE.lines.has(ci) && c.lines === 1 && !c.n) ? [["Select whole line", () => { takeLine(ci, false); drawDots(); }, "Alt-click"]] : []),
   ]];
   for (const g of VMENU) groups.push(g.map((id) => VTOOLS.find((x) => (x[0] || x[1]) === id)).filter((x) => x[3](c))
@@ -7191,6 +7320,7 @@ $("vecMerge").onclick = () => mergeSelected();
 $("vecStraight").onclick = () => straightenSelected();
 $("vecFollow").onclick = () => followMesh();
 $("vecFindMesh").onclick = () => findMeshLines();
+$("vecFoldPts").onclick = () => foldPoints();
 $("vecDissolve").onclick = () => dissolveSelected();
 $("vecAlignH").onclick = () => alignSelected("h");
 $("vecAlignV").onclick = () => alignSelected("v");
@@ -7786,6 +7916,8 @@ const V3 = { model: "ldraw", shade: "color", smooth: true, condl: true, edges: t
 try { Object.assign(V3, JSON.parse(store.getItem("tex2ldraw.view3d") || "{}")); } catch (e) {}
 function saveV3() { try { store.setItem("tex2ldraw.view3d", JSON.stringify(V3)); } catch (e) {} }
 $("vecFill").checked = !!V3.vecFill;
+$("vecFolds").checked = !V3.noFolds;
+$("vecFolds").onchange = () => { V3.noFolds = !$("vecFolds").checked; saveV3(); if (VE.el && !VE.el.o3 && VE.el.svg.isConnected) drawFolds(); };
 $("vecFill").onchange = () => { V3.vecFill = $("vecFill").checked; saveV3(); vecFillsNow(); };
 
 function makeView(canvas) {

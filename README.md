@@ -385,6 +385,11 @@ and Ctrl/Cmd-click (or Ctrl/Cmd-drag) to add or take out more; Esc clears. Ctrl/
 whole line to take just that point out: with the points inside a cut taken out, Circle rounds the rest.
 Right-click for a menu with the tools that suit what is under the mouse: a
 point, a line, the selection or an area. It works on the part in 3D too.
+The thin violet lines are the part's own edges, where it folds. A point you drag
+near one goes onto it, and onto the corner where they meet; hold Ctrl/Cmd to place
+it freely. **Mesh > Points at edges** puts a point everywhere the selected lines
+cross one, which leaves less to clean up in the saved part. On a fine mesh, zoom in
+for the smallest ones. **Overlays > Part's edges** turns the lines and the snapping off.
 To copy an eye to the other side, select it (a box round it takes what is in it
 too), then **Mirror ⇠** (the right side onto the left) or **Mirror ⇢** (the left
 side onto the right). The other eye becomes its mirror image across the part's

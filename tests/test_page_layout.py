@@ -10,7 +10,7 @@ def test_every_tool_has_one_place_in_the_new_layout():
         page = f.read()
     tools = page[page.index('<span id="vecTools"'):page.index('<label class="row" id="fadeRow"')]
     ids = re.findall(r'<(?:button|input|span)[^>]*? id="(\w+)"', tools)
-    ids = [i for i in ids if i not in ("vecTools", "vecFill")] + ["fillRow"]  # its label goes, with the tick in it
+    ids = [i for i in ids if i not in ("vecTools", "vecFill", "vecFolds")] + ["fillRow", "foldRow"]  # their labels go, with the tick in them
     new = page[page.index("const NL_GROUPS = ["):page.index("$(\"nlStrip\").innerHTML")]
     assert len(ids) > 30
     assert {i: new.count(f'"{i}"') for i in ids} == {i: 1 for i in ids}

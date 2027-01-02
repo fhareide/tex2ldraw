@@ -371,6 +371,44 @@ class Surface:
         return self._with([c.transformed(lambda q: q + [dx, dy], T) for c in self.cells], size)
 
 
+FOLD_DEG = 1.0  # facets nearer to one plane than this have no fold between them
+
+
+def fold_lines(surface: Surface) -> np.ndarray:
+    """Where the part folds under the print: (n, 5) rows x0, y0, x1, y1 (the surface's px) and how
+    much it bends there in degrees, 180 where the printed surface ends. For the Vectors editor to
+    show and snap to (issue #74)."""
+    cells = surface.cells
+    seen, segs = set(), []
+    for c in cells:
+        p = np.asarray(c.poly, float)
+        for a, b in zip(p, np.roll(p, -1, axis=0)):
+            k = tuple(sorted((tuple(np.round(a, 2)), tuple(np.round(b, 2)))))
+            if k[0] != k[1] and k not in seen:
+                seen.add(k)
+                segs.append((*a, *b))
+    if not segs:
+        return np.zeros((0, 5))
+    segs = np.asarray(segs)
+    d = segs[:, 2:] - segs[:, :2]
+    L = np.linalg.norm(d, axis=1, keepdims=True)
+    mid, off = (segs[:, :2] + segs[:, 2:]) / 2, np.c_[-d[:, 1], d[:, 0]] / L * np.minimum(0.02, L / 20)
+    N = np.array([np.cross(c.affine[:, 0], c.affine[:, 1]) * (-1 if c.flip else 1) for c in cells])
+    N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
+    tree = shapely.STRtree(surface.areas())
+
+    def under(pts):  # the facet each point lies on, -1 off the print
+        out = np.full(len(pts), -1)
+        i, j = tree.query(shapely.points(pts), predicate="intersects")
+        out[i[::-1]] = j[::-1]
+        return out
+    a, b = under(mid + off), under(mid - off)
+    bend = np.degrees(np.arccos(np.clip(np.einsum("ij,ij->i", N[a], N[b]), -1, 1)))
+    bend[(a < 0) != (b < 0)] = 180.0
+    bend[a == b] = 0.0
+    return np.c_[segs, bend][bend >= FOLD_DEG]
+
+
 class _PlaneMap:
     """Texture px -> 2D coordinates in the plane of a cell's LDraw triangle (Surface.flat_maps).
     key tells the map apart from every other (mesh.triangulate keeps faces by it)."""

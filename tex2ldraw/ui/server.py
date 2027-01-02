@@ -41,7 +41,7 @@ from ..score import mesh_check
 from ..upscale import mode as upscale_mode
 from .. import text as text_mod
 from .. import lego_parts, surfaces
-from ..surfaces import CURVED_PARTS, PART_TITLES, base_lines, head_lines, part_for_surface, surface_for
+from ..surfaces import CURVED_PARTS, PART_TITLES, base_lines, fold_lines, head_lines, part_for_surface, surface_for
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 
@@ -2400,11 +2400,21 @@ class App:
                 else:
                     xyz = np.c_[f, np.ones(3)] @ A.T
                     got = {"m": np.round(np.c_[xyz[1] - xyz[0], xyz[2] - xyz[0], xyz[0]], 6).tolist()}
+                got["folds"] = self._folds(res.surface, f)
                 self._ldu_cache[key] = got
                 while len(self._ldu_cache) > 8:
                     self._ldu_cache.popitem(last=False)
             return {**got, "key": key}
         return {"m": np.round(np.c_[xyz[1] - xyz[0], xyz[2] - xyz[0], xyz[0]], 6).tolist()}
+
+    @staticmethod
+    def _folds(surface, f) -> list[list[float]]:
+        """surfaces.fold_lines in texture px (f: the frame's px of its origin, +x and +y):
+        [[x0, y0, x1, y1, degrees], ...]."""
+        T = np.linalg.inv(np.c_[f[1] - f[0], f[2] - f[0]])
+        rows = fold_lines(surface)
+        ends = (rows[:, :4].reshape(-1, 2) - f[0]) @ T.T
+        return np.c_[np.round(ends.reshape(-1, 4), 3), np.round(rows[:, 4], 1)].tolist()
 
     @staticmethod
     def _flat_planes(cells, f, keep: float = 0.0, most: int = 4000, tol: float = 0.05) -> list[dict]:
