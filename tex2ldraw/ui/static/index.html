@@ -994,7 +994,7 @@ body.nl #vecBar.pick { max-height: 32px; overflow: hidden; align-content: flex-s
       <button class="small" id="vecPin" title="Pin (F): the selected points stay where they are (a red ring) when you drag, Move, Rotate, Scale or Align what they are on, and when Circle, Relax and Space arrange the others between them. Pins at the top, bottom, left and right of a loop make Circle a stretched circle through them. Again to unpin">Pin<span class="k">F</span></button>
       <button class="small" id="vecConnect" title="Connect (J), like Blender's: a straight line between the two selected points on one area's outline splits the area in two, each coloured by the pixels under it">Connect<span class="k">J</span></button>
       <button class="small" id="vecDraw" title="Draw (D): click points one by one. Start on a point of an area's outline and end on another point of it: a line with bends across the area splits it in two, like Connect. Start away from the lines and click the first point again: a new area inside the one you drew in, for a shape the trace missed. New areas are coloured by the pixels under them. Enter finishes, Backspace takes the last point back, Esc stops">Draw<span class="k">D</span></button>
-      <button class="small" id="vecText" title="Letters: redraw the selected letters from a font, where the app doesn't find the text itself. Drag a box round one line of letters, upright or on its side, then type what they say and pick the font. The outlines stay traced; the words are listed under Text as font letters">Letters…</button>
+      <button class="small" id="vecText" title="Letters: redraw the selected letters from a font, where the app doesn't find the text itself. Drag a box round one line of letters, upright or on its side, then type what they say and pick the font. On a traced print the outlines stay traced and the words are listed under Text as font letters. On outlines you have edited, only these letters change and your other edits stay">Letters…</button>
       <button class="small" id="vecCut" title="Cut (K): a straight line between the two selected points on one area's outline; the smaller piece it cuts off goes to the area next to it. Cuts a letter off the image edge: its yellow points there go">Cut<span class="k">K</span></button>
       <button class="small" id="vecRemove" title="Remove the selected line (Delete): the areas on its two sides become one. With points selected: every line all of whose points are selected goes (Shift+Delete), so an area boxed in whole joins what is round it; Delete alone takes only the points">Remove line<span class="k">Del</span></button>
       <button class="small" id="vecMirrorLR" title="Mirror the left side onto the right. Select an eye on one side of the part's middle (X 0): the other eye becomes its mirror image, or gets made where there is none. Select lines over the middle, or on both sides, and they become symmetric. Shift-click: across the selection's own middle instead, to make one shape symmetric. Drag a box or Ctrl/Cmd-click lines to select several (an eye, or both eyes)">Mirror ⇢</button>
@@ -1772,7 +1772,8 @@ body.nl #vecBar.pick { max-height: 32px; overflow: hidden; align-content: flex-s
   <div class="hd" id="wordTitle">What do these letters say?</div>
   <div class="bd"><label>Text<br><input id="wordText" type="text" autocomplete="off" spellcheck="false" style="width:100%" maxlength="80"></label>
     <label>Font<br><select id="wordFont" style="width:100%"><option value="">Auto: best fit</option></select></label>
-    <div class="muted">One line at a time. Each letter you type is fitted to one of the shapes you selected, from left to right.</div></div>
+    <div class="muted">One line at a time. Each letter you type is fitted to one of the shapes you selected, from left to right.</div>
+    <div class="muted" id="wordKeep" hidden>Only these letters change. Your other edits stay, and Undo takes it back.</div></div>
   <div class="ft"><button class="small" id="wordNo">Cancel</button><button class="small primary" id="wordYes">Use the font</button></div>
 </dialog>
 <dialog id="revPic">
@@ -3754,6 +3755,7 @@ async function convert() {
     if (S.remapLoaded) S.remapLoaded = false;
     else reconcileRemap(S.data && S.data.clusters, d.clusters);
     S.data = d; $("err").textContent = ""; showPlace();
+    if (WORD.say) { flashErr(WORD.say); WORD.say = ""; }
     if (S.noFit && S.noFit.ref === S.image && $("part").value === "custom") sayNoFit();
     renderHeld();
     if (V3.vecFill) vecFillsNow();  // the areas' colours as this conversion has them
@@ -6926,7 +6928,7 @@ const VTOOLS = [
   ["vecMirrorLR", null, "Mirror ⇢", (c) => c.lines > 0],
   ["vecMirrorRL", null, "Mirror ⇠", (c) => c.lines > 0],
   ["vecMirrorPart", null, "Mirror on part ⇄", (c) => c.lines > 1 && $("vecMirrorPart").style.display !== "none"],
-  ["vecText", null, "Letters…", (c) => (c.n > 1 || c.lines > 0) && !S.vectors && !$("symmetry").checked],
+  ["vecText", null, "Letters…", (c) => (c.n > 1 || c.lines > 0) && (!!S.vectors || !$("symmetry").checked)],
   ["vecColour", "colour", "Colour", () => true],
 ];
 const VENDS = [
@@ -7051,7 +7053,8 @@ function vecFresh() {
 }
 // Letters: the selected letters, and what they say, for the server to redraw from a font (text.py). A
 // setting, not an edit: the outlines stay traced. S.words has them, listed under Text as font letters.
-const WORD = { box: null, at: -1, font: "" };
+// Once the outlines are edited by hand it is an edit instead (wordSwap).
+const WORD = { box: null, at: -1, font: "", say: "" };  // say: shown with the next result
 function wordBox() {
   const pts = [...[...VE.lines].flatMap((ci) => VE.vec.chains[ci].pts), ...vecPicks().map((s) => VE.vec.chains[s.ci].pts[s.k])];
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
@@ -7066,8 +7069,8 @@ async function wordFonts(want) {
 }
 function wordAsk(at = -1) {
   const err = (m) => { $("err").textContent = m; };
-  if (S.vectors) return err("The outlines were edited by hand, so the letters can't be redrawn. Discard the edits first.");
-  if ($("symmetry").checked) return err("Not with Symmetric. Turn it off to redraw letters from a font.");
+  if (S.vectors && at >= 0) return err("The outlines are edited by hand now. Select the letters in Vectors and press Letters… to change them.");
+  if (!S.vectors && $("symmetry").checked) return err("Not with Symmetric. Turn it off to redraw letters from a font.");
   const old = S.words && S.words[at];
   WORD.box = old ? old.box : wordBox(); WORD.at = at;
   if (!WORD.box) return err("Select the letters first: drag a box round them.");
@@ -7075,6 +7078,7 @@ function wordAsk(at = -1) {
   const font = old ? old.font || "" : WORD.font || $("textFont").value;
   $("wordText").value = old ? old.text : ""; $("wordYes").disabled = !old;
   $("wordFont").dataset.want = font; wordFonts(font);
+  $("wordKeep").hidden = !S.vectors;
   $("wordDlg").showModal(); $("wordText").focus(); $("wordText").select();
 }
 $("wordText").addEventListener("input", () => { $("wordYes").disabled = !$("wordText").value.trim(); });
@@ -7087,10 +7091,28 @@ $("wordYes").onclick = () => {
   // the same letters again: the new word stands in for the old one
   const over = (b) => { const x = (b[0] + b[2]) / 2, y = (b[1] + b[3]) / 2; return x > x0 && x < x1 && y > y0 && y < y1; };
   if (WORD.at < 0) WORD.font = font;
+  if (S.vectors) { $("wordDlg").close(); return wordSwap(w); }
   wordsSet([...(S.words || []).filter((o, i) => i !== WORD.at && !over(o.box)), w]);
   $("wordDlg").close();
   if (WORD.at < 0) clearVecSelection();
 };
+// On outlines edited by hand the word is an edit like any other: its letters are redrawn in the
+// outlines as they are now, everything else stays, and Undo takes it back (pipeline.letter_vectors).
+async function wordSwap(w) {
+  const at = viewKey(), was = JSON.stringify(VE.vec);
+  let j;
+  busyOn("Redrawing the letters…");
+  try {
+    j = await api("/api/letters", { image: S.image, options: options(), surface: surfaceName(), projection: $("projection").value,
+                                    vectors: JSON.parse(was), unroll: unrollReq(), part: null, ...stkBody(), word: w });
+  } catch (e) { $("err").textContent = e.message; return; }
+  finally { busyOff(); }
+  if (at !== viewKey() || JSON.stringify(VE.vec) !== was) return;  // another print, or edited meanwhile
+  VE.vec = j.vectors;
+  VE.sel = VE.sel2 = VE.line = null; VE.more = []; VE.lines.clear();
+  WORD.say = `Letters: ${j.word.text} in ${j.word.font}, ${Math.round(j.word.fit * 100)} % match. Your other edits stay; Undo takes it back.`;
+  buildLines(); commitVectors();
+}
 function wordsSet(words) {
   S.words = words;
   if (S.sides[S.side]) S.sides[S.side] = SIDE();

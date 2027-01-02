@@ -6,6 +6,7 @@ downloading the app.
 
 ## Unreleased
 
+- New: **Letters…** also works after you have edited the outlines by hand. Select the letters in **Vectors**, press **Letters…** and type what they say. Only those letters are redrawn: your other edits, colours and pins stay, and **Undo** takes it back. Letters you have moved stay where you put them.
 - New: take points out of a line you have selected whole. **Alt-click** the line, then Ctrl/Cmd-click the points you don't want, as the ones inside a cut in a round shape. **Circle**, **Relax** and **Space** then work on the rest and leave the cut as it is.
 - Fixed: Ctrl/Cmd-click could not take out the point that was selected first.
 - Fixed: a print that was moved or made smaller on its part got a few needless points on the part's sides, as four on a torso: two at the shoulders and two low on the sides. They came from the frame of the picture and not from the print ([#107](https://github.com/fhareide/tex2ldraw/issues/107)).

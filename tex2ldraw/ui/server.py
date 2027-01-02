@@ -2551,6 +2551,22 @@ class App:
         to_tex = lambda pts: np.round(np.asarray(pts, float) * [vx, vy] - [vox, voy], 3).tolist()
         return {"paths": {str(i): to_tex(p) for i, p in (res.follow or {}).items()}}
 
+    def api_letters(self, body):
+        """One word redrawn from a font on outlines edited by hand: a convert's body with the edited
+        vectors and word: {text, box: [x0, y0, x1, y1] round its letters in texture px, font or ""} ->
+        {vectors, word: {text, font, fit}}. Only the letters change (pipeline.letter_vectors)."""
+        from ..pipeline import letter_vectors
+        vectors, w = body.get("vectors"), body.get("word") or {}
+        if not vectors:
+            raise ValueError("The outlines are not edited: the word goes with the settings (options.words)")
+        text, b = str(w.get("text") or "").strip()[:80], [float(v) for v in (w.get("box") or [])[:4]]
+        if not text or len(b) != 4:
+            raise ValueError("Letters: the text and a box round its letters are needed")
+        _, opt, q, _, pad = self._result(body)
+        sx, sy, ox, oy = self._frame(q, pad, wants_placed(opt, vectors))
+        vec, info = letter_vectors(q, opt, vectors, (text, b, str(w.get("font") or "")), (1 / sx, 1 / sy), (ox / sx, oy / sy))
+        return {"vectors": vec, "word": info}
+
     def api_meshlines(self, body):
         """Find mesh lines: a convert's body with the outlines as they are ("vectors") and "angle"
         (degrees) -> {runs: {chain index: [[k0, k1], ...]}}, the stretches (point k0 to point k1)
@@ -4046,7 +4062,7 @@ def make_handler(app: App):
                      "/api/rebrickable/disconnect": app.api_rebrickable_disconnect,
                      "/api/rebrickable/open": app.api_rebrickable_open,
                      "/api/base/draft": app.api_base_draft, "/api/base/freeze": app.api_base_freeze,
-                     "/api/base/delete": app.api_base_delete, "/api/base/why": app.api_base_why, "/api/mirrorpx": app.api_mirrorpx, "/api/unrollcarry": app.api_unrollcarry, "/api/patternable/write": app.api_patternable_write, "/api/followmesh": app.api_followmesh, "/api/meshlines": app.api_meshlines, "/api/printsides": app.api_printsides,
+                     "/api/base/delete": app.api_base_delete, "/api/base/why": app.api_base_why, "/api/mirrorpx": app.api_mirrorpx, "/api/unrollcarry": app.api_unrollcarry, "/api/patternable/write": app.api_patternable_write, "/api/followmesh": app.api_followmesh, "/api/letters": app.api_letters, "/api/meshlines": app.api_meshlines, "/api/printsides": app.api_printsides,
                      "/api/plain/build": app.api_plain_build, "/api/plain/save": app.api_plain_save,
                      "/api/review/open": app.api_review_open, "/api/review/check": app.api_review_check,
                      "/api/review/diff": app.api_review_diff, "/api/review/rectify": app.api_review_rectify, "/api/review/original": app.api_review_original,

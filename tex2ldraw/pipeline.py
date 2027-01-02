@@ -23,7 +23,7 @@ from . import plain as plain_mod
 from . import prims as prims_mod
 from . import symmetry as symmetry_mod
 from . import text as text_mod
-from .mesh import MeshParams, _pieces, build_polygons, polygons_from_vectors, region_chains, region_majority, triangulate
+from .mesh import MeshParams, _pieces, _pixels, build_polygons, polygons_from_vectors, region_chains, region_majority, triangulate
 from .palette import MAIN_COLOR, TRANSPARENT, Quantized, load_image, quantize
 from .regions import cut_edge_contacts, label_regions, merge_blend_slivers, merge_small
 from .surfaces import Surface
@@ -1200,6 +1200,80 @@ def _mesh_from_vectors(q: Quantized, opt: Options, colors: dict[int, LDColor], s
     return Result(faces, W, H, q, colors, 0, used, surface, [], vec, errors,
                   to_tex=P.to_tex, vec_to_tex=_vec_to_tex(q, P, placed), follow=follow,
                   idle=sorted(i for i in idle if not broken & {int(chains[i]["left"]), int(chains[i]["right"])}))
+
+
+def letter_vectors(q: Quantized, opt: Options, vectors: dict, word: tuple, scale: tuple[float, float],
+                   offset: tuple[float, float]) -> tuple[dict, dict]:
+    """Outlines edited by hand with one word redrawn from a font: word is (text, (x0, y0, x1, y1)
+    round its letters, font or "") and vectors the editor's, both in texture px, where working px =
+    texture px * scale + offset. The letters are found in the outlines as they are now, not in the
+    picture: a word that was moved stays where it is. All other outlines, colours and pins stay.
+    -> (vectors, the word's info)."""
+    f, o = np.array(scale, float), np.array(offset, float)
+    to_work = lambda g: affinity.affine_transform(g, [f[0], 0, 0, f[1], o[0], o[1]])
+    shapes = lambda vec: polygons_from_vectors(
+        [Chain(np.asarray(c["pts"], float).reshape(-1, 2), int(c["left"]), int(c["right"]), bool(c.get("closed")))
+         for c in vec["chains"]], int(vec["regions"]), pinch=True)
+    polys, bad = shapes(vectors)
+    if any(p is None for r, p in enumerate(polys) if r in bad):
+        raise text_mod.LetterError("Some areas are not valid (red). Fix those first, then redraw the letters.")
+    codes = q.codes(opt.remap)
+    H, W = codes.shape
+    work = [None if p is None else to_work(p) for p in polys]
+    like, colours = dict(vectors.get("like") or {}), dict(vectors.get("colours") or {})
+    now = region_majority(work, codes)
+    _colour_like(now, work, {r: [(np.asarray(x, float) * f + o).tolist() for x in rings] for r, rings in like.items()}, codes)
+    _colour_set(now, colours)
+    drawn, region = codes.copy(), np.full((H, W), -1, np.int32)  # the print as the outlines have it
+    for r, p in enumerate(work):
+        if p is not None:
+            px = _pixels(p, H, W)
+            drawn.flat[px], region.flat[px] = now[r], r
+    text, b, font = word
+    box_ = (b[0] * f[0] + o[0], b[1] * f[1] + o[1], b[2] * f[0] + o[0], b[3] * f[1] + o[1])
+    w, = text_mod.find_words(q.work_rgb, drawn, _params(q, opt).tol, marked=[(text, box_, font)], read=False)
+    if not w.letters:
+        raise text_mod.LetterError(f"The letters can't be redrawn: {w.skipped}.")
+    size = np.bincount(region[region >= 0], minlength=len(polys))
+    ink = np.bincount(region[w.ink & (region >= 0)], minlength=len(polys))
+    old = {r for r in range(len(polys)) if size[r] and ink[r] > 0.5 * size[r] and now[r] == w.code}
+    back = lambda g: shapely.transform(g, lambda p: np.round((p - o) / f, 3)).buffer(0)
+    corner = -o / f, (np.array([W, H], float) - o) / f
+    frame = box(*np.round(np.r_[corner[0], corner[1]], 3))
+    new, parts, letters = text_mod.swap_letters(vectors, now.tolist(), polys, old, w.bg, [back(g) for _, g in w.letters], frame)
+    if shapes(new)[1]:
+        raise text_mod.LetterError("The new letters don't fit between the other outlines here.")
+    live = {r for c in new["chains"] for r in (c["left"], c["right"])}
+    rings = lambda p: [np.asarray(x.coords[:-1], float).tolist() for g in _pieces(p)[:1] for x in (g.exterior, *g.interiors)]
+    first = max(old, key=lambda r: size[r]) if old else -1
+    for r in [r for r in (*like, *colours) if int(r) not in live]:
+        like.pop(r, None), colours.pop(r, None)
+    for r, (p, src) in parts.items():  # every area keeps its colour; where its pixels say another one, by its old outline
+        want = w.code if src < 0 else int(now[src])
+        src = first if src < 0 else src
+        given = next((d[k] for d in (vectors.get("like") or {},) for k in (src, str(src)) if k in d), None)
+        for d in (like, colours):
+            d.pop(r, None), d.pop(str(r), None)
+        if int(region_majority([to_work(p)], codes)[0]) == want:
+            continue
+        given = given or (rings(polys[src]) if src >= 0 else None)
+        got = np.array([-1], np.int32)
+        if given:
+            _colour_like(got, [p], {0: [(np.asarray(x, float) * f + o).tolist() for x in given]}, codes)
+        if int(got[0]) == want:
+            like[str(r)] = given
+        else:
+            colours[str(r)] = want
+    for name, d in (("like", like), ("colours", colours)):
+        new.pop(name, None)
+        if d:
+            new[name] = d
+    if new.get("pins"):
+        have = {tuple(p) for c in new["chains"] for p in c["pts"]}
+        new["pins"] = [p for p in new["pins"] if tuple(p) in have]
+    tint = {r: w.code if src < 0 else int(now[src]) for r, (_, src) in parts.items()}
+    new["codes"] = [tint.get(r, int(now[r]) if r < len(now) else MAIN_COLOR) for r in range(new["regions"])]
+    return new, w.info()
 
 
 def convert(path: str, opt: Options, surface: Surface | None = None) -> Result:

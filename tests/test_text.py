@@ -280,3 +280,152 @@ def test_a_tall_line_is_read_both_ways_up(monkeypatch):
     assert text == "LIVE" and corners[0].tolist() == [10, 95] and corners[1].tolist() == [10, 5]
     corners, _, _ = says(("-", 0.9), ("-", 0.9))   # an upright bar, not a dash on its side
     assert corners.tolist() == tall.tolist()
+
+
+# ---------- letters on outlines edited by hand ----------
+
+WHITE, NAVY, RED = (244, 244, 244), (27, 42, 52), (180, 0, 0)
+
+
+def _road(tmp_path, line=None, text="ROAD"):
+    """ROAD over a red disc: (quantised, options, its outlines, the box round the word), in px."""
+    im = Image.new("RGB", (512, 512), WHITE)
+    d = ImageDraw.Draw(im)
+    f = ImageFont.truetype(text_mod.installed()[FONT], 80)
+    d.text((90, 60), text, font=f, fill=NAVY)
+    if line:
+        d.rectangle(line, fill=RED)
+    d.ellipse((150, 260, 350, 460), fill=RED)
+    p = str(tmp_path / "road.png")
+    im.save(p)
+    opt = Options()
+    q = quantize_image(p, opt, COLORS)
+    vec = build_mesh(q, opt, COLORS).vectors
+    s = 1 / q.scale
+    for c in vec["chains"]:
+        c["pts"] = (np.asarray(c["pts"]) * s).round(3).tolist()
+    x0, y0, x1, y1 = d.textbbox((90, 60), text, font=f)
+    return q, opt, vec, (x0 - 4, y0 - 4, x1 + 4, y1 + 4)
+
+
+def _letters(q, opt, vec, box, text="ROAD"):
+    from tex2ldraw.pipeline import letter_vectors
+    return letter_vectors(q, opt, vec, (text, box, FONT), (q.scale, q.scale), (0, 0))
+
+
+def _built(q, opt, vec):
+    work = {**vec, "chains": [{**c, "pts": (np.asarray(c["pts"]) * q.scale).tolist()} for c in vec["chains"]]}
+    if vec.get("like"):
+        work["like"] = {r: [(np.asarray(x) * q.scale).tolist() for x in rings] for r, rings in vec["like"].items()}
+    res = build_mesh(q, opt, COLORS, vectors=work)
+    assert res.vector_errors == []
+    check = mesh_check(res.faces, res.work_w, res.work_h)
+    assert check["open_edges"] == 0 and check["overused_edges"] == 0
+    assert check["area_ratio"] == pytest.approx(1.0, abs=1e-6)
+    areas = {}
+    for f in res.faces:
+        x, y = np.asarray(f[1]).T / q.scale
+        areas[f[0]] = areas.get(f[0], 0) + 0.5 * abs(x @ np.roll(y, 1) - y @ np.roll(x, 1))
+    return res, areas
+
+
+def _disc(vec):
+    return next(c for c in vec["chains"] if c["closed"] and min(p[1] for p in c["pts"]) > 240)
+
+
+def _regions(vec):
+    """(each region's shape, the largest one: the white round everything)."""
+    from tex2ldraw.boundary import Chain
+    from tex2ldraw.mesh import polygons_from_vectors
+    polys, bad = polygons_from_vectors([Chain(np.asarray(c["pts"]), c["left"], c["right"], c["closed"])
+                                        for c in vec["chains"]], vec["regions"], pinch=True)
+    assert not bad
+    return polys, max((r for r, p in enumerate(polys) if p is not None), key=lambda r: polys[r].area)
+
+
+@needs_font
+def test_letters_on_edited_outlines_leave_the_other_edits(tmp_path):
+    q, opt, vec, box = _road(tmp_path)
+    disc = _disc(vec)
+    x, y = disc["pts"][5]
+    disc["pts"][5] = [250 + 1.1 * (x - 250), 360 + 1.1 * (y - 360)]  # a dent outwards
+    disc["mesh"] = True
+    ground = _regions(vec)[1]
+    inside = disc["left"] if disc["right"] == ground else disc["right"]
+    vec["colours"] = {str(inside): 14}
+    vec["pins"] = [disc["pts"][5], next(c for c in vec["chains"] if c is not disc and c["closed"])["pts"][0]]
+    before = [list(p) for p in disc["pts"]]
+    _, was = _built(q, opt, vec)
+    new, info = _letters(q, opt, vec, box)
+    assert info["font"] == FONT and not info["skipped"]
+    now = _disc(new)
+    assert now["pts"] == before and now["mesh"]
+    assert new["pins"] == [before[5]]  # the one on an old letter went with it
+    _, got = _built(q, opt, new)
+    assert set(got) == set(was) and got[14] == pytest.approx(was[14])
+    for c in got:  # each letter and the insides of R, O, A and D have their colours
+        assert got[c] == pytest.approx(was[c], rel=0.05)
+    # the same letters as on a print without edits
+    plain = build_mesh(q, Options(words=[("ROAD", tuple(v * q.scale for v in box), FONT)]), COLORS)
+    ys = lambda v, k: sorted((round(x * k), round(y * k)) for c in v["chains"] for x, y in c["pts"] if 0 < y * k < 200)
+    assert len(ys(new, 1)) == len(ys(plain.vectors, 1 / q.scale))
+
+
+@needs_font
+def test_letters_moved_by_hand_stay_where_they_are(tmp_path):
+    q, opt, vec, box = _road(tmp_path)
+    like, ground = {}, _regions(vec)[1]
+    for c in vec["chains"]:  # the word 40 px down, as Move does, each area keeps its colour by its old outline
+        if c["closed"] and max(p[1] for p in c["pts"]) < 200:
+            for r in (c["left"], c["right"]):
+                if r != ground:
+                    like.setdefault(str(r), []).append([list(p) for p in c["pts"][:-1]])
+            c["pts"] = [[x, y + 40] for x, y in c["pts"]]
+    vec["like"] = like
+    new, _ = _letters(q, opt, vec, (box[0], box[1] + 40, box[2], box[3] + 40))
+    ys = [p[1] for c in new["chains"] if c["closed"] and max(p[1] for p in c["pts"]) < 240 for p in c["pts"]]
+    assert min(ys) > box[1] + 40 and max(ys) < box[3] + 40
+    _, was = _built(q, opt, vec)
+    _, got = _built(q, opt, new)
+    assert set(got) == set(was) and all(got[c] == pytest.approx(was[c], rel=0.05) for c in got)
+
+
+@needs_font
+def test_letters_redrawn_twice_come_out_the_same(tmp_path):
+    """Redrawn twice: the second time finds the font's letters and gives them again."""
+    q, opt, vec, box = _road(tmp_path)
+    one, _ = _letters(q, opt, vec, box)
+    two, _ = _letters(q, opt, one, box)
+    _, a = _built(q, opt, one)
+    _, b = _built(q, opt, two)
+    assert len(one["chains"]) == len(two["chains"])
+    assert all(a[c] == pytest.approx(b[c], rel=0.02) for c in a)
+
+
+@needs_font
+def test_a_letter_that_reaches_over_another_outline_cuts_it(tmp_path):
+    """Glyphs pushed over a red bar and off the picture: a closed mesh all the same."""
+    from shapely.geometry import box as rect
+    from shapely.ops import unary_union
+    q, opt, vec, box = _road(tmp_path, line=(60, 150, 420, 170))
+    polys, ground = _regions(vec)
+    codes = vec["codes"]
+    old = {r for r, p in enumerate(polys) if p is not None and p.bounds[3] < 149 and codes[r] != codes[ground]}
+    ink = codes[min(old)]
+    path = text_mod.installed()[FONT]
+    glyphs = [text_mod.glyph(path, ch, r, 0.5) for ch, r in
+              (("R", (-20, 100, 60, 200)), ("O", (100, 120, 180, 200)), ("H", (200, 110, 260, 165)), ("I", (262, 60, 280, 149.999)))]
+    new, parts, letters = text_mod.swap_letters(vec, codes, polys, old, codes[ground], glyphs, rect(0, 0, 512, 512))
+    new["colours"] = {str(r): ink if src < 0 else codes[src] for r, (_, src) in parts.items()}
+    _, got = _built(q, opt, new)
+    assert got[ink] == pytest.approx(unary_union(glyphs).intersection(rect(0, 0, 512, 512)).area, rel=1e-3)
+    assert len(letters) == 4
+
+
+@needs_font
+def test_letters_say_why_they_cannot_be_redrawn(tmp_path):
+    q, opt, vec, box = _road(tmp_path)
+    with pytest.raises(text_mod.LetterError, match="letters"):
+        _letters(q, opt, vec, box, "ROADWAYS AHEAD")
+    with pytest.raises(text_mod.LetterError, match="no ink"):
+        _letters(q, opt, vec, (400, 60, 470, 120))

@@ -174,6 +174,9 @@ unpaired, kept as LEGO's); the triangle under the mouse is tinted with what a cl
 
 Vector editor: `VE.lines` is the selection: click, Ctrl/Cmd-click (also on a point; a Mac's
 Ctrl-click arrives as button 2), left-drag box (lines wholly inside); right/middle-drag pans.
+Letters… on edited outlines (`wordSwap`, `/api/letters` → `pipeline.letter_vectors` →
+`text.swap_letters`) fits the font to the outlines drawn as they are now, not to the picture, and
+changes only the lines the old and new letters touch; every other region keeps its number.
 Mirror ⇢/⇠ (`mirrorSelected`) mirrors in the texture across the selection's middle. Mirror on
 part (`mirrorOnPart`, `/api/mirrorpx` → `mirror.map_px`) maps texture px through the mesh:
 UV triangle → 3D → mirrored → nearest triangle → UV, with the placement undone first and

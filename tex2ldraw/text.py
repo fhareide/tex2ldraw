@@ -593,3 +593,140 @@ def vectors(polys: list[Polygon], region_codes, W: int, H: int) -> dict:
         closed = bool(np.allclose(pts[0], pts[-1])) and ends.get(tuple(pts[0]), 0) == 2
         chains.append({"pts": pts.tolist(), "left": left, "right": right, "closed": closed})
     return {"regions": len(polys), "codes": [int(c) for c in region_codes], "chains": chains}
+
+
+# ---------- letters on outlines edited by hand ----------
+
+class LetterError(ValueError):
+    """Why a word can't be redrawn on edited outlines, in words for the user."""
+
+
+def swap_letters(vec: dict, colours: list[int], polys: list, gone: set[int], bg: int, glyphs: list[Polygon],
+                 frame: Polygon) -> tuple[dict, dict[int, tuple], list[int]]:
+    """vec (the Vectors editor's outlines) with the regions in gone, a word's old letters, taken out
+    and glyphs put in, in one coordinate system. Every line the glyphs don't touch keeps its points
+    and its settings, and every region its number: only the letters change. polys and colours: each
+    region's shape and colour. -> (vectors, {each region that is new or has a new shape: (its shape,
+    the old region it comes from, -1 for a glyph)}, the glyphs' regions)."""
+    chains = [dict(c) for c in vec["chains"]]
+    length = lambda c: float(np.linalg.norm(np.diff(np.asarray(c["pts"], float), axis=0), axis=1).sum())
+    gone = set(gone)
+    beside: dict[int, set] = {}
+    for c in chains:
+        beside.setdefault(c["left"], set()).add(c["right"])
+        beside.setdefault(c["right"], set()).add(c["left"])
+    gone |= {r for r, o in beside.items() if r >= 0 and r not in gone and colours[r] == bg and o <= gone}  # counters
+    share: dict[int, float] = {}
+    for c in chains:
+        for a, b in ((c["left"], c["right"]), (c["right"], c["left"])):
+            if a in gone and b not in gone and b >= 0 and colours[b] == bg:
+                share[b] = share.get(b, 0.0) + length(c)
+    if not share:
+        raise LetterError("There is no area in one colour round these letters.")
+    home = max(share, key=share.get)
+    key = lambda p: (float(p[0]), float(p[1]))
+    loose, kept = set(), []
+    for c in chains:
+        was = (c["left"], c["right"])
+        c["left"], c["right"] = (home if r in gone else r for r in was)
+        if set(was) & gone:
+            loose |= {key(c["pts"][0]), key(c["pts"][-1])}
+        if c["left"] != c["right"]:
+            kept.append(c)
+    shape = {r: p for r, p in enumerate(polys) if p is not None and r not in gone}
+    shape[home] = unary_union([polys[r] for r in gone | {home}])
+    G = unary_union(glyphs).intersection(frame)
+    rim = G.boundary
+    parts: dict[int, tuple] = {home: (shape[home], home)}
+    n, split = int(vec["regions"]), {}
+    for r, p in list(shape.items()):
+        if not p.intersects(G):
+            continue
+        ps = sorted(_parts(p.difference(G)), key=lambda x: -x.area)
+        parts.pop(r, None)
+        split[r] = []
+        for i, x in enumerate(ps):
+            at = r if i == 0 else n
+            n += i > 0
+            parts[at] = (x, r)
+            split[r].append((at, x))
+        del shape[r]
+    letters = []
+    for x in _parts(G):
+        parts[n] = (x, -1)
+        letters.append((n, x))
+        n += 1
+    near = [x for ps in split.values() for x in ps] + letters + list(shape.items())
+    tree = shapely.STRtree([x for _, x in near])
+
+    def owner(q) -> int:
+        hit = tree.query(Point(q), predicate="intersects")
+        return near[int(hit[0])][0] if len(hit) else OUTSIDE
+
+    def sides(pts) -> tuple[int, int]:
+        """The regions left and right of a line, beside its longest piece (as in vectors)."""
+        pts = np.asarray(pts, float)
+        d = np.diff(pts, axis=0)
+        k = int(np.linalg.norm(d, axis=1).argmax())
+        L = float(np.hypot(*d[k]))
+        m, off = (pts[k] + pts[k + 1]) / 2, np.array([d[k][1], -d[k][0]]) / L * min(1e-3, L / 4)
+        return owner(m + off), owner(m - off)
+    lines = [shapely.LineString(c["pts"]) for c in kept]
+    cut = [i for i, ln in enumerate(lines) if ln.intersects(G)]
+    crossed, out = set(cut), []
+    for i, c in enumerate(kept):
+        if i in crossed:
+            continue
+        if c["left"] in split or c["right"] in split:
+            c["left"], c["right"] = sides(c["pts"])
+        out.append(c)
+    net = unary_union([rim] + [lines[i] for i in cut])  # cut wherever they cross
+    for piece in getattr(net, "geoms", [net]):
+        pts = np.asarray(piece.coords, float)
+        mid = Point((pts[0] + pts[1]) / 2)
+        plain = {}
+        if mid.distance(rim) > 1e-7:
+            if G.contains(mid):
+                continue
+            plain = {k: v for k, v in kept[min(cut, key=lambda i: lines[i].distance(mid))].items()
+                     if k not in ("pts", "left", "right", "closed")}
+        a, b = sides(pts)
+        if a == b:
+            continue
+        out.append({**plain, "pts": pts.tolist(), "left": a, "right": b, "closed": False})
+        loose |= {key(pts[0]), key(pts[-1])}
+    new = {**vec, "chains": _rejoin(out, loose, frame), "regions": n}
+    return new, parts, [r for r, _ in letters]
+
+
+def _rejoin(chains: list[dict], loose: set, frame: Polygon) -> list[dict]:
+    """chains with the ends at the points in loose joined where only two meet and the lines are alike:
+    one line, or a loop where a line meets itself. The frame's corners stay ends."""
+    key = lambda p: (float(p[0]), float(p[1]))
+    corners = {key(p) for p in frame.exterior.coords}
+    ends: dict[tuple, list] = {}
+    for c in chains:
+        if not c["closed"]:
+            for p in (c["pts"][0], c["pts"][-1]):
+                ends.setdefault(key(p), []).append(c)
+    dead: set[int] = set()
+    rest = lambda c: {k: v for k, v in c.items() if k not in ("pts", "left", "right", "closed")}
+    for p in sorted(loose - corners):
+        at = ends.get(p, [])
+        if len(at) != 2:
+            continue
+        x, y = at
+        if x is y:
+            x["closed"] = True
+            continue
+        for c, last in ((x, True), (y, False)):  # x ends here, y starts here
+            if (key(c["pts"][-1]) == p) != last:
+                c["pts"] = c["pts"][::-1]
+                c["left"], c["right"] = c["right"], c["left"]
+        if (x["left"], x["right"]) != (y["left"], y["right"]) or rest(x) != rest(y):
+            continue
+        x["pts"] = list(x["pts"]) + list(y["pts"][1:])
+        dead.add(id(y))
+        far = ends[key(y["pts"][-1])]
+        far[next(i for i, c in enumerate(far) if c is y)] = x
+    return [c for c in chains if id(c) not in dead]
