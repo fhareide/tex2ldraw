@@ -4,7 +4,7 @@ Each release's section is its release note: the release workflow puts the sectio
 for the version in `pyproject.toml` on the Releases page, and stops when there is none. Write it for the people
 downloading the app.
 
-## Unreleased
+## 0.41.0
 
 - New: **Vectors** shows where the part folds, as thin lines over the picture, and points snap to them ([#74](https://github.com/fhareide/tex2ldraw/issues/74)). A point you drag near a fold goes onto it, or onto the corner where folds meet; hold Ctrl/Cmd while you drag to place it freely. A point you add with a double-click lands where the line crosses the fold. **Overlays > Part's edges** turns the lines and the snapping off.
 - New: **Mesh > Points at edges** puts a point everywhere the selected lines cross a fold of the part, in one go. That leaves less to clean up in the saved part.
