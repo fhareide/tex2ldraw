@@ -986,7 +986,7 @@ body.nl #vecBar.pick { max-height: 32px; overflow: hidden; align-content: flex-s
       <button class="small" id="vecAlignH" title="Align horizontally (H): the selected points move onto the first selected point's horizontal line. Click the point to align to, then Ctrl/Cmd-click or box the others">Align —<span class="k">H</span></button>
       <button class="small" id="vecAlignV" title="Align vertically (V): the selected points move onto the first selected point's vertical line">Align |<span class="k">V</span></button>
       <button class="small" id="vecAlignLine" title="Align to line (A): the first two selected points make a line; the other selected points move onto it, each to the nearest place on it">Align to line<span class="k">A</span></button>
-      <button class="small" id="vecCircle" title="Circle (C), from LoopTools: a selected loop becomes the circle that fits it best, its points evenly round it. It is round on the part: where the picture is stretched on the part, it is an ellipse in the picture; a selected path becomes the arc between its ends that fits it best. Select a line, or points next to each other along lines (a box, or Ctrl/Cmd-click)">Circle<span class="k">C</span></button>
+      <button class="small" id="vecCircle" title="Circle (C), from LoopTools: a selected loop becomes the circle that fits it best, its points evenly round it. It is round on the part: where the picture is stretched on the part, it is an ellipse in the picture; a selected path becomes the arc between its ends that fits it best. Select a line, or points next to each other along lines (a box, or Ctrl/Cmd-click). For a round shape with a cut in it, Alt-click the line and Ctrl/Cmd-click the points inside the cut to take them out">Circle<span class="k">C</span></button>
       <button class="small" id="vecRect" title="Rectangle (Q): a selected loop becomes the smallest rectangle round it (square to the picture when it is within a few degrees of that), as it shows on the part; the four points nearest its corners stay, the points along its sides go (not junctions, nor points on the border). Select a line, or a loop of points (a box round them)">Rectangle<span class="k">Q</span></button>
       <button class="small" id="vecBevel" title="Bevel (B), like Blender's: cuts off the selected corners. Move the mouse away from them for more, the wheel adds segments for a round corner; click or Enter applies, Esc or a right click puts it back. Junctions, line ends and points on the border keep their corner">Bevel<span class="k">B</span></button>
       <button class="small" id="vecRelax" title="Relax (W), from LoopTools: smooths the bumps out of the selected loops and paths without shrinking them; a path's ends stay. Press again to relax more">Relax<span class="k">W</span></button>
@@ -4626,8 +4626,10 @@ function vecDown(e) {
   const onPoint = t.classList && t.classList.contains("vp");
   // Ctrl/Cmd-click more points (with one selected) for M and S, again to take one out; a Mac's
   // Ctrl-click is a right click
-  if (onPoint && pick && !e.altKey && VE.sel && (e.button === 0 || e.button === 2)) {
-    togglePick({ ci: +t.dataset.ci, k: +t.dataset.k }); VE.drag = null; drawDots(); return;
+  if (onPoint && pick && !e.altKey && (e.button === 0 || e.button === 2)
+      && (VE.sel || onWhole({ ci: +t.dataset.ci, k: +t.dataset.k }).length)) {
+    const s = { ci: +t.dataset.ci, k: +t.dataset.k };
+    linesToPicks(onWhole(s)); togglePick(s); VE.drag = null; drawDots(); return;
   }
   if (e.button === 0 && !pick && !e.altKey && onPoint) {
     const ci = +t.dataset.ci, k = +t.dataset.k, picks = vecPicks();
@@ -4722,6 +4724,7 @@ function segmentAt(ci, p) {
 // (Remove line, Mirror on part and the like work on lines).
 function clickLine(ci, p, add) {
   const k = segmentAt(ci, p), A = { ci, k }, B = { ci, k: k + 1 };
+  if (add && VE.lines.has(ci)) linesToPicks([...onWhole(A), ...onWhole(B)]);
   const picks = vecPicks(), have = new Set(picks.map(pickKey)), ka = pickKey(A), kb = pickKey(B);
   const both = have.has(ka) && have.has(kb);
   const set = (list) => { [VE.sel = null, VE.sel2 = null, ...VE.more] = list; };
@@ -4827,8 +4830,24 @@ function vecPicks() {
 }
 function togglePick(s) {
   const k = pickKey(s), picks = vecPicks(), i = picks.findIndex((o) => pickKey(o) === k);
-  if (i > 0) picks.splice(i, 1); else if (i < 0) picks.push(s);
-  [VE.sel = null, VE.sel2 = null, ...VE.more] = picks;
+  if (i >= 0) picks.splice(i, 1); else picks.push(s);
+  setPicks(picks);
+}
+// The lines selected whole (Alt-click, a box) that point s is on, and such lines turned into their
+// points, all selected: Ctrl/Cmd-click then takes points out of them, as the cut in a round shape
+// before Circle.
+const onWhole = (s) => linked(s.ci, s.k).map(([ci]) => ci).filter((ci) => VE.lines.has(ci));
+function linesToPicks(lines) {
+  if (!lines.length) return;
+  const picks = vecPicks();
+  for (const ci of new Set(lines)) {
+    const c = VE.vec.chains[ci];
+    VE.lines.delete(ci);
+    for (let k = 0; k < c.pts.length - (c.closed ? 1 : 0); k++) if (!mirrorHidden(ci, k)) picks.push({ ci, k });
+  }
+  setPicks(picks);
+  setPicks(vecPicks());  // each point once
+  selectLine(null, true);
 }
 // Ctrl + / Ctrl - (like Blender's): the selection one point further along the lines, or one point less
 // at its ends. Every line that meets at a selected junction grows from it.
@@ -6935,7 +6954,7 @@ function drawVecBar() {
   const any = (i) => nlOn() && ["grab", "rotate", "scale", "duplicate", "position", "draw", "colour"].includes(VTOOLS[i][1]);
   const items = [...VTOOLS.keys()].sort((a, b) => any(a) - any(b)).map((i) => on[i] ? actBtn(VTOOLS[i][1], VTOOLS[i][2], i) : "").join("");
   const ends = VENDS.map(([act, name, can], i) => can(c) ? actBtn(act, name, -1 - i) : "").join("");
-  const mouse = what ? `<span class="mo"><b>${MOD}-click</b> adds or takes out</span><span class="mo"><b>Shift-drag</b> moves straight</span>`
+  const mouse = what ? `<span class="mo"><b>${MOD}-click</b> adds or takes out${c.lines ? ", also points of a whole line" : ""}</span><span class="mo"><b>Shift-drag</b> moves straight</span>`
       + (c.lines ? `<span class="mo"><b>Shift</b>-Mirror: across the selection's own middle</span>` : "")
     : (nlOn() && o3On() && S.view !== "vectors" ? `<span class="mo"><b>Alt-drag</b> turns the part</span>` : "") + `<span class="mo"><b>Drag</b> a point moves it (<b>Shift</b>: straight across or down)</span><span class="mo"><b>Click</b> a line selects it</span>`
       + `<span class="mo"><b>Drag</b> empty space selects</span><span class="mo"><b>Double-click</b> a line adds a point</span>`

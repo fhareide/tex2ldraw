@@ -381,7 +381,8 @@ Undo) brings them back. An edit that makes outlines cross turns those
 regions red, and Save waits until they are fixed.
 Click a line to select the piece under the mouse, click it again or Alt-click it
 to select the whole line (Ctrl/Cmd+Alt-click adds another), drag a box to select the lines wholly inside it,
-and Ctrl/Cmd-click (or Ctrl/Cmd-drag) to add or take out more; Esc clears.
+and Ctrl/Cmd-click (or Ctrl/Cmd-drag) to add or take out more; Esc clears. Ctrl/Cmd-click a point of a
+whole line to take just that point out: with the points inside a cut taken out, Circle rounds the rest.
 Right-click for a menu with the tools that suit what is under the mouse: a
 point, a line, the selection or an area. It works on the part in 3D too.
 To copy an eye to the other side, select it (a box round it takes what is in it
