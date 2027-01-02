@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 import cv2
 import numpy as np
 from PIL import Image
+import shapely
 from shapely import affinity
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
 from shapely.ops import unary_union
@@ -22,7 +23,7 @@ from . import plain as plain_mod
 from . import prims as prims_mod
 from . import symmetry as symmetry_mod
 from . import text as text_mod
-from .mesh import MeshParams, build_polygons, polygons_from_vectors, region_chains, region_majority, triangulate
+from .mesh import MeshParams, _pieces, build_polygons, polygons_from_vectors, region_chains, region_majority, triangulate
 from .palette import MAIN_COLOR, TRANSPARENT, Quantized, load_image, quantize
 from .regions import cut_edge_contacts, label_regions, merge_blend_slivers, merge_small
 from .surfaces import Surface
@@ -453,6 +454,37 @@ def _place(P: Placed, polys: list, region_codes: np.ndarray, bg_code: int, fits:
     return out, np.asarray(codes, np.int32), fits, by_region
 
 
+def _join_ground(polys: list, region_codes: np.ndarray, bg_code: int, n: int) -> list:
+    """polys with the ground round a placed print (the regions from n on, _place's own) made one
+    with the see-through areas of the print it runs into: both are part colour, and the line
+    between them is only the picture's frame. Cut along it, the part's sides got a point wherever
+    the frame crosses them (issue #107). The joined areas go in the ground's places, None in the print's."""
+    ground = [r for r in range(n, len(polys)) if polys[r] is not None and region_codes[r] == bg_code]
+    if not ground:
+        return polys
+    same = [r for r, p in enumerate(polys) if p is not None and region_codes[r] == bg_code]
+    tree = shapely.STRtree([polys[r] for r in same])
+    group, todo = set(ground), list(ground)
+    while todo:
+        p = polys[todo.pop()]
+        for k in tree.query(p, predicate="intersects"):
+            r = same[int(k)]
+            if r not in group and p.intersection(polys[r]).length > 1e-6:  # along a line, not at a point
+                group.add(r)
+                todo.append(r)
+    if len(group) == 1:
+        return polys
+    out = list(polys)
+    for r in group:
+        out[r] = None
+    joined = _pieces(unary_union([polys[r] for r in sorted(group)]))
+    if len(joined) > len(ground):
+        return polys
+    for r, p in zip(ground, joined):
+        out[r] = p
+    return out
+
+
 def map_vectors(vectors: dict, scale: tuple[float, float], offset: tuple[float, float]) -> dict:
     """The vectors with every point p moved to p * scale + offset (working px <-> texture px), the
     outlines areas keep their colour from ("like") too."""
@@ -523,7 +555,9 @@ def build_mesh(q: Quantized, opt: Options, colors: dict[int, LDColor], surface: 
                            "right": int(c.right), "closed": bool(c.closed)} for i, c in enumerate(chains)]}
     if not placed:
         vec["space"] = "texture"
+        n = len(polys)
         polys, region_codes, fits, by_region = _place(P, polys, region_codes, _bg_code(opt), fits, by_region)
+        polys = _join_ground(polys, region_codes, _bg_code(opt), n)
     W, H = P.W, P.H
     cells = None
     if surface is not None:
@@ -1133,6 +1167,7 @@ def _mesh_from_vectors(q: Quantized, opt: Options, colors: dict[int, LDColor], s
     _colour_like(region_codes, polys, vectors.get("like") or {}, codes)
     _colour_set(region_codes, vectors.get("colours") or {})
     vec = {**vectors, "codes": region_codes.tolist()}
+    n = len(polys)
     if not placed:
         polys, region_codes, _, _ = _place(P, polys, region_codes, _bg_code(opt), None, None)
     W, H = P.W, P.H
@@ -1152,6 +1187,8 @@ def _mesh_from_vectors(q: Quantized, opt: Options, colors: dict[int, LDColor], s
             got = _lay_lines(polys, region_codes, chains, surface, to_frame, back)
         surface, polys, region_codes, follow, decided, beside = got
         cells = surface.areas()
+    if not placed and not follow and not decided:  # laid lines go by the regions as they are
+        polys = _join_ground(polys, region_codes, _bg_code(opt), n)
     flat = surface and surface.flat_maps()
     faces = triangulate(polys, region_codes, _params(q, opt), cells, flat=flat)
     if decided:

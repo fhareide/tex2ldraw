@@ -268,3 +268,38 @@ def test_a_heads_layout_can_be_picked_and_other_parts_ignore_it(tmp_path):
     assert top("lego-old") == top("lego") and top("lego-new") != top("lego")
     a, b = (surface_for("torso-front", p, projection=x) for x in ("lego", "lego-new"))
     assert np.allclose(a.cells[0].affine, b.cells[0].affine)
+
+
+@pytest.mark.parametrize("placement", [{"scale": 95.0}, {"offset_x": 2.0}, {"scale": 90.0, "offset_y": 3.0}])
+def test_the_pictures_frame_leaves_no_points_on_the_torsos_sides(tmp_path, placement):
+    """Issue #107: a see-through print moved or made smaller on the torso. Its frame crosses the
+    torso's sides, and each crossing was a corner with part colour all round it."""
+    import cv2
+    from tex2ldraw.pipeline import Options, build_mesh, prepare_surface, quantize_image
+    from tex2ldraw.colors import load_ldconfig
+    from tex2ldraw.surfaces import surface_for
+    im = np.zeros((256, 256, 4), np.uint8)
+    cv2.line(im, (20, 180), (235, 195), (40, 30, 20, 255), 7)
+    cv2.line(im, (128, 0), (128, 120), (40, 30, 20, 255), 7)  # runs to the frame's top: cuts the ground there
+    path = str(tmp_path / "p.png")
+    cv2.imwrite(path, im)
+    opt, colors = Options(**placement), load_ldconfig(None)
+    surface, pad = prepare_surface(surface_for("torso-front"), 256, 256)
+    q = quantize_image(path, opt, colors, (0, 0, 0, 0))
+    res = build_mesh(q, opt, colors, surface, pad=pad, placed=False)
+    edited = build_mesh(q, opt, colors, surface, vectors=res.vectors, pad=pad, placed=False)
+    for r in (res, edited):
+        assert len({f[0] for f in r.faces}) == 2
+        for c in r.surface.cells:
+            ring = np.asarray(c.poly)
+            pts = np.vstack([f[1] for f in r.faces])
+            for a, b in zip(ring, np.roll(ring, -1, axis=0)):
+                d, L = b - a, np.linalg.norm(b - a)
+                off = np.abs(d[0] * (pts - a)[:, 1] - d[1] * (pts - a)[:, 0]) / L
+                t = (pts - a) @ d / L
+                assert not ((off < 1e-3) & (t > 0.01) & (t < L - 0.01)).any()
+        ring = np.asarray(r.surface.cells[0].poly)
+        whole = 0.5 * abs(np.dot(ring[:, 0], np.roll(ring[:, 1], 1)) - np.dot(ring[:, 1], np.roll(ring[:, 0], 1)))
+        got = sum(0.5 * abs(np.dot(f[1][:, 0], np.roll(f[1][:, 1], 1)) - np.dot(f[1][:, 1], np.roll(f[1][:, 0], 1)))
+                  for f in r.faces)
+        assert got == pytest.approx(whole, rel=1e-6)

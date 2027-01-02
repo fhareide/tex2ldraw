@@ -4,6 +4,10 @@ Each release's section is its release note: the release workflow puts the sectio
 for the version in `pyproject.toml` on the Releases page, and stops when there is none. Write it for the people
 downloading the app.
 
+## Unreleased
+
+- Fixed: a print that was moved or made smaller on its part got a few needless points on the part's sides, as four on a torso: two at the shoulders and two low on the sides. They came from the frame of the picture and not from the print ([#107](https://github.com/fhareide/tex2ldraw/issues/107)).
+
 ## 0.40.0
 
 - New: a right-click menu in **Vectors** and on the part in **Edit in 3D**. It has the tools that suit what is under the mouse, with their keys: a point, several points, a line or an area. Dragging with the right button still pans.
