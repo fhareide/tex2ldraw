@@ -4,7 +4,7 @@ Each release's section is its release note: the release workflow puts the sectio
 for the version in `pyproject.toml` on the Releases page, and stops when there is none. Write it for the people
 downloading the app.
 
-## Unreleased
+## 0.40.0
 
 - New: a right-click menu in **Vectors** and on the part in **Edit in 3D**. It has the tools that suit what is under the mouse, with their keys: a point, several points, a line or an area. Dragging with the right button still pans.
 - New: **Alt-click** a line to select all of it at once, and Ctrl/Cmd+Alt-click to add another. Clicking twice still does it, but two quick clicks also count as a double-click, which adds a point.
@@ -25,6 +25,7 @@ downloading the app.
 - Fixed: on Windows the app did not start from a folder it can't write to, such as one under `C:\Program Files`, unless you ran it as administrator ([#96](https://github.com/fhareide/tex2ldraw/issues/96)). It now starts there as usual. It can't update itself in such a folder, so there you download new versions yourself.
 - New on Windows: a splash screen shows as soon as you open the app, with the logo going from pixels to sharp while the app gets ready, which can take several seconds ([#68](https://github.com/fhareide/tex2ldraw/issues/68)). It goes away when the window opens.
 - **Text as font letters** and **Letters…** now work on text on its side too, reading downwards or upwards, as on a poster turned to fit its panel. Such letters were fitted as if they stood upright, so they came out wrong or stayed traced.
+- Better prints from photos, thanks to [Zack Uhlenhuth](https://github.com/ZackUhlenhuth) ([#108](https://github.com/fhareide/tex2ldraw/pull/108)). Uneven light, such as a shadow on one side, is evened out before the colours are picked, so the shaded plastic is not taken for another colour. On minifig heads the tilt is put right by the eyes.
 
 ## 0.39.0
 
