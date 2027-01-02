@@ -24,6 +24,7 @@ downloading the app.
 - Your work folder is now called `Documents/Tex2LDraw`, like the app, and no longer `tex2ldraw` ([#100](https://github.com/fhareide/tex2ldraw/issues/100)). On Windows and Mac the folder you have gets the new name at the first start, with everything in it, and programs that use the old name still find it. On Linux, where the two names are different folders, the one you have stays as it is.
 - Fixed: on Windows the app did not start from a folder it can't write to, such as one under `C:\Program Files`, unless you ran it as administrator ([#96](https://github.com/fhareide/tex2ldraw/issues/96)). It now starts there as usual. It can't update itself in such a folder, so there you download new versions yourself.
 - New on Windows: a splash screen shows as soon as you open the app, with the logo going from pixels to sharp while the app gets ready, which can take several seconds ([#68](https://github.com/fhareide/tex2ldraw/issues/68)). It goes away when the window opens.
+- **Text as font letters** and **Letters…** now work on text on its side too, reading downwards or upwards, as on a poster turned to fit its panel. Such letters were fitted as if they stood upright, so they came out wrong or stayed traced.
 
 ## 0.39.0
 

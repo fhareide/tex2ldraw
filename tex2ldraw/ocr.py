@@ -6,7 +6,7 @@ the rapidocr package itself would pull in the full opencv-python next to our hea
 
 The models come from the rapidocr_onnxruntime wheel on PyPI (Apache-2.0), downloaded once
 into the settings folder (models/) and checked against its SHA-256, as upscale.py does.
-Upright text only: no angle classifier.
+No angle classifier: a line taller than wide is read both ways up, and the surer reading counts.
 """
 from __future__ import annotations
 
@@ -123,12 +123,22 @@ def _order(p: np.ndarray) -> np.ndarray:
     return np.array([tl, tr, br, bl], np.float32)
 
 
+def _size(b: np.ndarray) -> tuple[int, int]:
+    return (int(max(np.linalg.norm(b[0] - b[1]), np.linalg.norm(b[2] - b[3]))),
+            int(max(np.linalg.norm(b[0] - b[3]), np.linalg.norm(b[1] - b[2]))))
+
+
+def _tall(b: np.ndarray) -> bool:
+    w, h = _size(b)
+    return h / max(w, 1) >= 1.5
+
+
 def _crop(bgr: np.ndarray, b: np.ndarray) -> np.ndarray:
-    w = int(max(np.linalg.norm(b[0] - b[1]), np.linalg.norm(b[2] - b[3])))
-    h = int(max(np.linalg.norm(b[0] - b[3]), np.linalg.norm(b[1] - b[2])))
+    """The line in the box b; one taller than wide turned to the left, as text that reads downwards is upright."""
+    w, h = _size(b)
     M = cv2.getPerspectiveTransform(b, np.float32([[0, 0], [w, 0], [w, h], [0, h]]))
     img = cv2.warpPerspective(bgr, M, (w, h), borderMode=cv2.BORDER_REPLICATE, flags=cv2.INTER_CUBIC)
-    return np.rot90(img) if h / max(w, 1) >= 1.5 else img
+    return np.rot90(img) if _tall(b) else img
 
 
 def _read(rec, chars: list[str], crop: np.ndarray) -> tuple[str, float]:
@@ -145,12 +155,20 @@ def _read(rec, chars: list[str], crop: np.ndarray) -> tuple[str, float]:
 
 
 def read(rgb: np.ndarray) -> list[tuple[np.ndarray, str, float]]:
-    """(corners tl, tr, br, bl in px, text, score) per line of text found in an RGB image, top to bottom."""
+    """(corners in px, text, score) per line of text found in an RGB image, top to bottom. The corners are the
+    text's own tl, tr, br, bl: those of a line that reads downwards start at the image's top right."""
     s = _load()
     bgr = np.ascontiguousarray(rgb[..., ::-1])
     found = []
     for b in sorted(_boxes(s["det"], bgr), key=lambda b: (b[0, 1], b[0, 0])):
-        text, score = _read(s["rec"], s["chars"], _crop(bgr, b))
+        crop = _crop(bgr, b)
+        text, score = _read(s["rec"], s["chars"], crop)
+        if _tall(b):
+            up = _read(s["rec"], s["chars"], np.ascontiguousarray(crop[::-1, ::-1]))  # it reads upwards
+            text, score, first = (*up, 3) if up[1] > score else (text, score, 1)
+            # one letter or sign may as well stand upright: a 1, or a bar read as a dash
+            if sum(c.isalnum() for c in text) > 1:
+                b = np.roll(b, -first, axis=0)
         if text.strip() and score >= TEXT_SCORE:
             found.append((b, text.strip(), score))
     return found

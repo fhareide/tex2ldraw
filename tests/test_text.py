@@ -215,3 +215,68 @@ def test_a_reader_that_fails_leaves_the_marked_words(monkeypatch):
                                 marked=[("A", (10, 10, 20, 20), "")])
     assert [(w.text, w.marked) for w in words] == [("", False), ("A", True)]
     assert "offline" in words[0].skipped
+
+
+def _live(quarters: int):
+    """LIVE in the test font, violet on yellow, turned that many quarters to the left: (rgb, codes, the letters' box)."""
+    im = Image.new("RGB", (420, 200), (245, 220, 50))
+    ImageDraw.Draw(im).text((40, 30), "LIVE", font=ImageFont.truetype(text_mod.installed()[FONT], 120), fill=(90, 60, 150))
+    rgb = np.rot90(np.asarray(im), quarters).copy()
+    codes = (rgb[..., 0] < 170).astype(np.int32) + 1
+    ys, xs = np.nonzero(codes == 2)
+    return rgb, codes, (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)
+
+
+@needs_font
+@pytest.mark.parametrize("typed", [True, False])
+@pytest.mark.parametrize("quarters", [0, 1, 3])
+def test_a_turned_word_gets_its_letters_turned(monkeypatch, quarters, typed):
+    rgb, codes, box = _live(quarters)
+    x0, y0, x1, y1 = box
+    corners = np.float32([[x0 - 4, y0 - 4], [x1 + 4, y0 - 4], [x1 + 4, y1 + 4], [x0 - 4, y1 + 4]])
+    # the reader gives the text's own corners: turned to the left it reads upwards, from the bottom left
+    monkeypatch.setattr(text_mod, "_ocr", lambda rgb: [(np.roll(corners, -{0: 0, 1: 3, 3: 1}[quarters], axis=0), "LIVE", 0.9)])
+    (w,) = text_mod.find_words(rgb, codes, 0.5, FONT, marked=[("LIVE", box, FONT)] if typed else [], read=not typed)
+    assert not w.skipped and w.fit > 0.9 and w.ink.shape == codes.shape
+    assert w.ink.sum() == (codes == 2).sum()
+    layer = np.zeros(codes.shape, np.uint8)
+    for _, g in w.letters:
+        text_mod._fill(layer, g)
+    assert (layer.astype(bool) == (codes == 2)).mean() > 0.97
+    at = [(g.centroid.x, g.centroid.y) for _, g in w.letters]   # L, I, V, E in the order they read
+    along = [x for x, _ in at] if quarters == 0 else [-y if quarters == 1 else y for _, y in at]
+    assert along == sorted(along)
+
+
+@needs_font
+def test_a_turned_word_builds_a_closed_mesh(tmp_path, monkeypatch):
+    rgb, _, (x0, y0, x1, y1) = _live(3)
+    p = str(tmp_path / "live.png")
+    Image.fromarray(rgb).convert("RGBA").save(p)
+    opt = Options(text=False, colors=2)
+    q = quantize_image(p, opt, COLORS)
+    k = q.work_rgb.shape[1] / rgb.shape[1]
+    opt.words = [("LIVE", tuple(v * k for v in (x0, y0, x1, y1)), FONT)]
+    res = build_mesh(q, opt, COLORS)
+    assert not res.text[0]["skipped"] and res.text[0]["fit"] > 0.9
+    check = mesh_check(res.faces, res.work_w, res.work_h)
+    assert check["open_edges"] == 0 and check["area_ratio"] == pytest.approx(1.0)
+
+
+def test_a_tall_line_is_read_both_ways_up(monkeypatch):
+    from tex2ldraw import ocr
+    tall = np.float32([[10, 5], [30, 5], [30, 95], [10, 95]])
+    monkeypatch.setattr(ocr, "_load", lambda: {"det": None, "rec": None, "chars": []})
+    monkeypatch.setattr(ocr, "_boxes", lambda det, bgr: [tall])
+    img = np.zeros((100, 40, 3), np.uint8)
+    img[:50] = 255   # light at the top: where a line that reads downwards begins
+
+    def says(down, up):
+        monkeypatch.setattr(ocr, "_read", lambda rec, chars, crop: down if crop[:, :10].mean() > 128 else up)
+        return ocr.read(img)[0]
+    corners, text, _ = says(("LIVE", 0.9), ("3AIT", 0.6))
+    assert text == "LIVE" and corners[0].tolist() == [30, 5] and corners[1].tolist() == [30, 95]
+    corners, text, _ = says(("3AIT", 0.6), ("LIVE", 0.9))
+    assert text == "LIVE" and corners[0].tolist() == [10, 95] and corners[1].tolist() == [10, 5]
+    corners, _, _ = says(("-", 0.9), ("-", 0.9))   # an upright bar, not a dash on its side
+    assert corners.tolist() == tall.tolist()

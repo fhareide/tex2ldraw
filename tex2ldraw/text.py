@@ -10,8 +10,9 @@ is traced as usual, and the glyphs are then laid over the traced regions (overla
 regions lose what the glyphs cover, and all outlines are noded together so neighbours share
 every vertex. Straight strokes come out exactly straight, curves as the font draws them.
 
-Upright, horizontal text with one blob per letter (touching letters are split evenly); a word
-whose blobs can't be matched to its letters, or that no font fits, is left traced.
+Horizontal text, or text turned a quarter either way, with one blob per letter (touching letters
+are split evenly); a word whose blobs can't be matched to its letters, or that no font fits, is
+left traced. A turned word is fitted in the print turned so that the word is upright.
 """
 from __future__ import annotations
 
@@ -61,7 +62,8 @@ FONTS = {
     "Georgia Bold": ["georgiab.ttf", "Georgia Bold.ttf"],
 }
 MIN_FIT = 0.6        # a word's letters must cover its ink at least this well (intersection / union)
-MAX_SLANT = 4.0      # degrees: text boxes tilted more than this are left traced
+MAX_SLANT = 4.0      # degrees: text boxes tilted more than this from upright or a quarter turn are left traced
+TURN_GAIN = 0.05     # a word typed by hand is taken as turned when it then covers its ink this much better
 
 
 def font_dirs() -> list[str]:
@@ -391,6 +393,12 @@ def _fits(path: str, chars: str, boxes, sub: np.ndarray, off, tol: float):
     return int((lay & sub).sum()), int((lay | sub).sum()), gl
 
 
+def _turn(p: np.ndarray, k: int, W: int, H: int) -> np.ndarray:
+    """Where the points p (x, y) of a W x H picture are in np.rot90(picture, k)."""
+    x, y = np.asarray(p).T
+    return np.stack([(x, y), (y, W - x), (W - x, H - y), (H - y, x)][k % 4], axis=-1)
+
+
 def find_words(rgb: np.ndarray, codes: np.ndarray, tol: float, font: str = "",
                marked: list = (), read: bool = True) -> list[Word]:
     """Words in rgb (the working image) with their glyphs fitted to the ink in codes (same size).
@@ -407,12 +415,55 @@ def find_words(rgb: np.ndarray, codes: np.ndarray, tol: float, font: str = "",
         path = installed().get(font) or all_fonts(wait=True).get(font)
         return {font: path} if path else {}
     words, trials = [], []
-    labelled: dict[int, tuple] = {}
+    turned: dict[int, np.ndarray] = {}
+    labelled: dict[tuple, tuple] = {}
     todo = []
     for text, (x0, y0, x1, y1), own in marked:
-        m = 2 + 0.03 * (y1 - y0)  # the colour round the letters is read along the box's sides
-        todo.append((Word(text, 1.0, marked=True, own_font=own),
-                     np.float32([[x0 - m, y0 - m], [x1 + m, y0 - m], [x1 + m, y1 + m], [x0 - m, y1 + m]])))
+        todo.append((Word(text, 1.0, marked=True, own_font=own), np.float32([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])))
+
+    def fit(w: Word, corners: np.ndarray, fonts: dict, k: int):
+        """What the fonts make of the word, in the print turned k quarters to the left: (code, bg, its ink, {font:
+        (intersection, union, glyphs)}), in the print as it is. Or why it stays traced."""
+        if k not in turned:
+            turned[k] = np.rot90(codes, k)
+        here = turned[k]
+        h, wide = here.shape
+        at = _turn(corners, k, W, H)
+        (x0, y0), (x1, y1) = at.min(0), at.max(0)
+        if w.marked:  # the colour round the letters is read along the box's sides
+            m = 2 + 0.03 * (y1 - y0)
+            x0, y0, x1, y1 = x0 - m, y0 - m, x1 + m, y1 + m
+        x0, y0, x1, y1 = (int(v) for v in (np.floor(x0), np.floor(y0), np.ceil(x1), np.ceil(y1)))
+        x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, wide), min(y1, h)
+        chars = w.text.replace(" ", "")
+        region = here[y0:y1, x0:x1]
+        rim = np.concatenate([region[0], region[-1], region[:, 0], region[:, -1]])
+        vals, counts = np.unique(rim, return_counts=True)
+        bg = int(vals[counts.argmax()])
+        inner = region[region != bg]
+        if not inner.size:
+            return "no ink"
+        vals, counts = np.unique(inner, return_counts=True)
+        code = int(vals[counts.argmax()])
+        if (k, code) not in labelled:
+            lab, _ = ndimage.label(here == code)
+            labelled[k, code] = (lab, ndimage.find_objects(lab))
+        lab, objs = labelled[k, code]
+        boxes = _letter_boxes(lab, objs, (x0, y0, x1, y1), chars, reach=0.3 * (y1 - y0))
+        if boxes is None or len(boxes) != len(chars):
+            return "letters run into other shapes" if boxes is None else f"{len(boxes)} shapes for {len(chars)} letters"
+        ink = np.isin(lab, sorted({i for _, ids in boxes for i in ids}))
+        a, bb = min(b[0] for b, _ in boxes), max(b[1] for b, _ in boxes)
+        c, d = min(b[2] for b, _ in boxes), max(b[3] for b, _ in boxes)
+        got = {name: _fits(path, chars, boxes, ink[a:bb, c:d], (c, a), max(tol, 0.5)) for name, path in fonts.items()}
+        got = {name: v for name, v in got.items() if v is not None}
+        if not got:
+            return "no font has these letters"
+        if k:
+            back = lambda g: shapely.transform(g, lambda p: _turn(p, -k, wide, h))
+            got = {name: (i, u, [(ch, back(g)) for ch, g in gl]) for name, (i, u, gl) in got.items()}
+        return code, bg, np.rot90(ink, -k), got
+
     if read:
         try:
             for corners, text, score in _ocr(rgb):
@@ -432,41 +483,24 @@ def find_words(rgb: np.ndarray, codes: np.ndarray, tol: float, font: str = "",
         if not fonts:
             w.skipped = "font not installed" if own else "no fonts found"
             continue
-        top = corners[1] - corners[0]
-        if abs(np.degrees(np.arctan2(top[1], top[0]))) > MAX_SLANT:
-            w.skipped = "slanted"
+        (x0, y0), (x1, y1) = corners.min(0), corners.max(0)
+        if w.marked:  # typed: a tall box may hold a line that reads downwards or upwards
+            ways = (0, 1, 3) if y1 - y0 > x1 - x0 and len(text.replace(" ", "")) > 1 else (0,)
+        else:
+            top = corners[1] - corners[0]
+            angle = np.degrees(np.arctan2(top[1], top[0]))
+            k = round(angle / 90)
+            if abs(angle - 90 * k) > MAX_SLANT:
+                w.skipped = "slanted"
+                continue
+            ways = (k % 4,)
+        tries = [(k, fit(w, corners, fonts, k)) for k in ways]
+        good = [(max(i / max(u, 1) for i, u, _ in t[3].values()) + (0 if k else TURN_GAIN), -k, t)
+                for k, t in tries if not isinstance(t, str)]
+        if not good:
+            w.skipped = tries[0][1]
             continue
-        x0, y0 = np.floor(corners.min(0)).astype(int)
-        x1, y1 = np.ceil(corners.max(0)).astype(int)
-        x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, W), min(y1, H)
-        chars = text.replace(" ", "")
-        region = codes[y0:y1, x0:x1]
-        rim = np.concatenate([region[0], region[-1], region[:, 0], region[:, -1]])
-        vals, counts = np.unique(rim, return_counts=True)
-        w.bg = int(vals[counts.argmax()])
-        inner = region[region != w.bg]
-        if not inner.size:
-            w.skipped = "no ink"
-            continue
-        vals, counts = np.unique(inner, return_counts=True)
-        w.code = int(vals[counts.argmax()])
-        if w.code not in labelled:
-            lab, _ = ndimage.label(codes == w.code)
-            labelled[w.code] = (lab, ndimage.find_objects(lab))
-        lab, objs = labelled[w.code]
-        boxes = _letter_boxes(lab, objs, (x0, y0, x1, y1), chars, reach=0.3 * (y1 - y0))
-        if boxes is None or len(boxes) != len(chars):
-            w.skipped = "letters run into other shapes" if boxes is None else f"{len(boxes)} shapes for {len(chars)} letters"
-            continue
-        ink = np.isin(lab, sorted({i for _, ids in boxes for i in ids}))
-        a, bb = min(b[0] for b, _ in boxes), max(b[1] for b, _ in boxes)
-        c, d = min(b[2] for b, _ in boxes), max(b[3] for b, _ in boxes)
-        got = {name: _fits(path, chars, boxes, ink[a:bb, c:d], (c, a), max(tol, 0.5)) for name, path in fonts.items()}
-        got = {k: v for k, v in got.items() if v is not None}
-        if not got:
-            w.skipped = "no font has these letters"
-            continue
-        w.ink = ink
+        w.code, w.bg, w.ink, got = max(good, key=lambda t: t[:2])[2]
         trials.append((w, got))
     if trials:
         total: dict[str, list[int]] = {}
